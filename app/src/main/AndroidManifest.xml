@@ -12,14 +12,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MultiPerfil">
 
+        <!-- Intro: rayo láser neón durante 2 segundos, luego lista de perfiles -->
         <activity
-            android:name=".MainActivity"
+            android:name=".IntroActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
 
         <activity
             android:name=".EditProfileActivity"

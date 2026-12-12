@@ -135,26 +135,11 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }
     }
 
-    // El locale del perfil debe aplicarse antes de crear el contexto.
-    override fun attachBaseContext(newBase: Context) {
-        var base = newBase
-        try {
-            val pid = SlotState.readSlotProfile(newBase, slotIndex)
-            if (pid != null) {
-                ProfileStore.init(newBase)
-                val p = ProfileStore.load().firstOrNull { it.id == pid }
-                if (p != null) {
-                    val config = android.content.res.Configuration(
-                        newBase.resources.configuration
-                    )
-                    config.setLocale(Locale.forLanguageTag(p.fingerprint.locale))
-                    base = newBase.createConfigurationContext(config)
-                }
-            }
-        } catch (e: Exception) {
-        }
-        super.attachBaseContext(base)
-    }
+    // NOTA: no se sobrescribe attachBaseContext con el locale del perfil.
+    // El idioma de la interfaz sigue al del dispositivo (carpetas values-XX);
+    // el idioma del perfil se finge solo dentro de las páginas web
+    // (SpoofScript en JS) y en el header Accept-Language (Locale.setDefault
+    // en onCreate, antes de crear cualquier WebView).
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
