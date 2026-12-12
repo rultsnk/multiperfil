@@ -42,12 +42,20 @@
             android:src="@drawable/ic_go" />
 
         <ImageButton
-            android:id="@+id/btnMenu"
+            android:id="@+id/btnDownload"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/reload"
-            android:src="@drawable/ic_menu" />
+            android:contentDescription="@string/open_downloads"
+            android:src="@drawable/ic_download" />
+
+        <ImageButton
+            android:id="@+id/btnDelete"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/delete"
+            android:src="@drawable/ic_delete" />
     </LinearLayout>
 
     <ProgressBar

@@ -25,4 +25,9 @@
     <string name="url_hint">Ingresá una URL</string>
     <string name="err_name">Poné un nombre al perfil</string>
     <string name="err_proxy">Proxy incompleto: revisá host y puerto</string>
+    <string name="delete_profile_confirm">¿Eliminar este perfil y TODOS sus datos (cookies, sesiones, historial)? No se puede deshacer.</string>
+    <string name="profile_deleted">Perfil eliminado</string>
+    <string name="download_failed">No se pudo iniciar la descarga</string>
+    <string name="download_not_supported">Este archivo no se puede descargar desde acá</string>
+    <string name="open_downloads">Descargas</string>
 </resources>

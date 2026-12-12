@@ -14,7 +14,6 @@ class ProfileAdapter(
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val name: TextView = v.findViewById(R.id.txtName)
-        val proxy: TextView = v.findViewById(R.id.txtProxy)
         val info: TextView = v.findViewById(R.id.txtInfo)
     }
 
@@ -31,8 +30,6 @@ class ProfileAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val p = items[position]
         holder.name.text = p.name
-        holder.proxy.text = p.proxy?.let { "${it.type.uppercase()} · ${it.host}:${it.port}" }
-            ?: "Sin proxy · IP directa"
         val fp = p.fingerprint
         holder.info.text = "${fp.screenW}x${fp.screenH} · ${fp.timezone} · ${fp.locale}"
         holder.itemView.setOnClickListener { onClick(p) }
