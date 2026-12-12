@@ -47,6 +47,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.wrs.multiperfil.Profile
 import com.wrs.multiperfil.ProfileStore
@@ -361,6 +362,18 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         wv.addJavascriptInterface(BlobSaver(), "MpFileSaver")
+
+        // Huella inyectada ANTES de que corra cualquier script de la página
+        // (y también en cada iframe). Si el WebView no lo soporta, queda el
+        // fallback de onPageStarted/onPageFinished.
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebSettingsCompat.addDocumentStartJavaScript(
+                    wv.settings, SpoofScript.build(profile), setOf("*")
+                )
+            }
+        } catch (e: Exception) {
+        }
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(

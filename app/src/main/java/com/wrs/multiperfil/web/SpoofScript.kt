@@ -3,7 +3,19 @@ package com.wrs.multiperfil.web
 import com.wrs.multiperfil.Profile
 import java.util.TimeZone
 
-/** Construye el JS que sobrescribe la huella digital dentro de cada página. */
+/**
+ * Construye el JS que sobrescribe la huella digital dentro de cada página.
+ * Reglas anti-detección (lo que desarmaba a Yandex/Cloudflare/Turnstile):
+ * 1. Las propiedades se definen en los PROTOTIPOS (Navigator.prototype),
+ *    no en las instancias: hasOwnProperty() queda limpio como en Chrome real.
+ * 2. El idioma se finge en TODAS las APIs Intl y en Date/Number/String,
+ *    no solo en navigator.language: la coherencia interna es clave.
+ * 3. Pantalla, devicePixelRatio, UA, GPU y núcleos son los REALES del
+ *    dispositivo: valores reales jamás contradicen a innerWidth ni a las
+ *    capacidades del motor (fingirlos era la principal señal de bot).
+ * 4. Se sigue fingiendo por perfil: zona horaria, idioma, ruido de canvas
+ *    y ruido de audio (cada perfil suena distinto).
+ */
 object SpoofScript {
 
     fun build(profile: Profile): String {
@@ -26,22 +38,26 @@ object SpoofScript {
         (function(){
           if (window.__mpSpoofer) { return; }
           window.__mpSpoofer = true;
-          var def = function(o, p, v){
-            try { Object.defineProperty(o, p, { get: function(){ return v; }, configurable: true, enumerable: true }); } catch (e) {}
+          // Definir en el PROTOTIPO (como Chrome real), no en la instancia:
+          // navigator.hasOwnProperty('language') sigue dando false.
+          var defProto = function(proto, prop, value){
+            try {
+              Object.defineProperty(proto, prop, {
+                get: function(){ return value; },
+                set: function(){},
+                configurable: true,
+                enumerable: true
+              });
+            } catch (e) {}
           };
-          def(navigator, 'platform', ${js(fp.platform)});
-          def(navigator, 'language', ${js(fp.locale)});
-          def(navigator, 'languages', [${langs}]);
-          def(navigator, 'hardwareConcurrency', ${fp.hardwareConcurrency});
-          def(navigator, 'deviceMemory', ${fp.deviceMemory});
-          def(navigator, 'maxTouchPoints', ${fp.maxTouchPoints});
-          def(screen, 'width', ${fp.screenW});
-          def(screen, 'height', ${fp.screenH});
-          def(screen, 'availWidth', ${fp.screenW});
-          def(screen, 'availHeight', ${fp.screenH});
-          def(screen, 'colorDepth', 24);
-          def(screen, 'pixelDepth', 24);
-          def(window, 'devicePixelRatio', ${fp.dpr});
+          defProto(Navigator.prototype, 'platform', ${js(fp.platform)});
+          defProto(Navigator.prototype, 'language', ${js(fp.locale)});
+          defProto(Navigator.prototype, 'languages', [${langs}]);
+          defProto(Navigator.prototype, 'hardwareConcurrency', ${fp.hardwareConcurrency});
+          defProto(Navigator.prototype, 'deviceMemory', ${fp.deviceMemory});
+          defProto(Navigator.prototype, 'maxTouchPoints', ${fp.maxTouchPoints});
+          // Pantalla, devicePixelRatio, UA y GPU: valores REALES del
+          // dispositivo. Fingirlos contradecía a innerWidth y al motor.
 
           // ---- Canvas: ruido determinista por perfil ----
           try {
@@ -76,36 +92,75 @@ object SpoofScript {
             };
           } catch (e) {}
 
-          // ---- WebGL: vendor y renderer del perfil ----
-          try {
-            var gpPatch = function(orig){
-              return function(p){
-                if (p === 0x9245 || p === 0x1F00) { return ${js(fp.webglVendor)}; }
-                if (p === 0x9246 || p === 0x1F01) { return ${js(fp.webglRenderer)}; }
-                return orig.apply(this, arguments);
-              };
-            };
-            WebGLRenderingContext.prototype.getParameter = gpPatch(WebGLRenderingContext.prototype.getParameter);
-            if (window.WebGL2RenderingContext) {
-              WebGL2RenderingContext.prototype.getParameter = gpPatch(WebGL2RenderingContext.prototype.getParameter);
-            }
-          } catch (e) {}
+          // ---- WebGL: GPU REAL del dispositivo ----
+          // Ya no se finge vendor/renderer: la GPU real es siempre coherente
+          // con el modelo del UA y con el rendimiento observado por la página.
 
-          // ---- Zona horaria ----
+          // ---- Zona horaria + IDIOMA COMPLETO ----
+          // El locale del perfil se aplica a TODAS las APIs Intl y a
+          // Date/Number/String, no solo a navigator.language. Así ningún
+          // detector encuentra "navigator dice en-US pero Intl dice es-AR".
           try {
+            var loc = ${js(fp.locale)};
             var off = $offsetMin;
             Date.prototype.getTimezoneOffset = function(){ return off; };
+
+            // DateTimeFormat: locale del perfil + zona horaria del perfil.
             var OrigDTF = Intl.DateTimeFormat;
-            function PatchedDTF(loc, opts){
+            function PatchedDTF(locales, opts){
+              if (locales === undefined || locales === null) { locales = [loc]; }
               opts = Object.assign({}, opts);
               if (!('timeZone' in opts)) { opts.timeZone = ${js(fp.timezone)}; }
-              return new OrigDTF(loc, opts);
+              return new OrigDTF(locales, opts);
             }
             PatchedDTF.prototype = OrigDTF.prototype;
             PatchedDTF.supportedLocalesOf = function(){
               return OrigDTF.supportedLocalesOf.apply(OrigDTF, arguments);
             };
             Intl.DateTimeFormat = PatchedDTF;
+
+            // El resto de las APIs Intl: mismo locale del perfil por defecto.
+            var patchIntl = function(name){
+              try {
+                var Orig = Intl[name];
+                if (!Orig) { return; }
+                function Patched(locales, opts){
+                  if (locales === undefined || locales === null) {
+                    return new Orig([loc], opts);
+                  }
+                  return new Orig(locales, opts);
+                }
+                Patched.prototype = Orig.prototype;
+                Patched.supportedLocalesOf = function(){
+                  return Orig.supportedLocalesOf.apply(Orig, arguments);
+                };
+                Intl[name] = Patched;
+              } catch (e) {}
+            };
+            ['NumberFormat','Collator','PluralRules',
+             'RelativeTimeFormat','ListFormat','Segmenter'].forEach(patchIntl);
+
+            // Date/Number/String también hablan el idioma del perfil.
+            var dTLS = Date.prototype.toLocaleString;
+            Date.prototype.toLocaleString = function(l, o){
+              return dTLS.call(this, l === undefined ? [loc] : l, o);
+            };
+            var dTLDS = Date.prototype.toLocaleDateString;
+            Date.prototype.toLocaleDateString = function(l, o){
+              return dTLDS.call(this, l === undefined ? [loc] : l, o);
+            };
+            var dTLTS = Date.prototype.toLocaleTimeString;
+            Date.prototype.toLocaleTimeString = function(l, o){
+              return dTLTS.call(this, l === undefined ? [loc] : l, o);
+            };
+            var nTLS = Number.prototype.toLocaleString;
+            Number.prototype.toLocaleString = function(l, o){
+              return nTLS.call(this, l === undefined ? [loc] : l, o);
+            };
+            var sLC = String.prototype.localeCompare;
+            String.prototype.localeCompare = function(s, l, o){
+              return sLC.call(this, s, l === undefined ? [loc] : l, o);
+            };
           } catch (e) {}
 
           // ---- AudioContext: ruido mínimo ----
