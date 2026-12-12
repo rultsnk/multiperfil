@@ -4,46 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Fila 1 (como Chrome): atrás + adelante + menú de 3 puntitos -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="2dp">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/back"
-            android:src="@drawable/ic_back" />
-
-        <ImageButton
-            android:id="@+id/btnForward"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/forward"
-            android:src="@drawable/ic_forward" />
-
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <ImageButton
-            android:id="@+id/btnMenu"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/menu"
-            android:src="@drawable/ic_menu" />
-    </LinearLayout>
-
-    <!-- Fila 2: link + tacho rojo (borrar perfil) -->
+    <!-- Barra de arriba: link (píldora) + tacho rojo (borrar perfil) + menú ⋮ -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -57,11 +18,11 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@null"
+            android:background="@drawable/url_bg"
             android:hint="@string/url_hint"
             android:imeOptions="actionGo"
             android:inputType="textUri"
-            android:padding="8dp"
+            android:padding="10dp"
             android:singleLine="true"
             android:textSize="14sp" />
 
@@ -69,9 +30,18 @@
             android:id="@+id/btnDelete"
             android:layout_width="36dp"
             android:layout_height="36dp"
+            android:layout_marginStart="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/delete"
             android:src="@drawable/ic_delete" />
+
+        <ImageButton
+            android:id="@+id/btnMenu"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/menu"
+            android:src="@drawable/ic_menu" />
     </LinearLayout>
 
     <ProgressBar

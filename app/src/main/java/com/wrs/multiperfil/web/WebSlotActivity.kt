@@ -17,6 +17,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.text.TextUtils
 import android.util.Base64
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -66,11 +67,13 @@ import java.util.concurrent.Executor
  * comparten esa identidad (mismas cookies y misma huella).
  *
  * Barras:
- * - Arriba (fila 1, como Chrome): atrás + adelante + menú de 3 puntitos
- *   (cerrar pestaña, descargas, recargar). El puntito se pinta verde/azul
- *   según el estado de las descargas.
- * - Arriba (fila 2): link + tacho rojo (borrar perfil).
+ * - Arriba: link (píldora) + tacho rojo (borrar perfil) + menú ⋮ con
+ *   atrás, adelante, cerrar pestaña, descargas y recargar. El ⋮ se pinta
+ *   verde/azul según el estado de las descargas.
  * - Abajo: pestañas del grupo (tocar para cambiar) + botón "+" (pestaña nueva).
+ * - Las pestañas NUNCA se recargan al cambiar: todas viven en el contenedor
+ *   y solo se muestra la activa; las demás siguen corriendo (sesiones y
+ *   trabajos abiertos se mantienen).
  */
 abstract class WebSlotActivity : AppCompatActivity() {
 
@@ -81,8 +84,6 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var tabContainer: FrameLayout
     private lateinit var tabBar: LinearLayout
-    private lateinit var btnBack: ImageButton
-    private lateinit var btnForward: ImageButton
     private lateinit var btnMenu: ImageButton
     private var bridge: LocalProxyBridge? = null
     private var activeDownloads = 0
@@ -169,16 +170,9 @@ abstract class WebSlotActivity : AppCompatActivity() {
         progressBar = findViewById(R.id.progress)
         tabContainer = findViewById(R.id.tabContainer)
         tabBar = findViewById(R.id.tabBar)
-        btnBack = findViewById(R.id.btnBack)
-        btnForward = findViewById(R.id.btnForward)
         btnMenu = findViewById(R.id.btnMenu)
 
-        // Fila de arriba (como Chrome): atrás y adelante del historial
-        btnBack.setOnClickListener { activeWebView()?.goBack() }
-        btnForward.setOnClickListener { activeWebView()?.goForward() }
-        updateNavButtons()
-
-        // Menú de 3 puntitos: cerrar pestaña, descargas y recargar.
+        // Menú de 3 puntitos: atrás, adelante, cerrar pestaña, descargas y recargar.
         // El puntito hace de indicador: gris = nada, verde = descargando, azul = lista.
         btnMenu.setOnClickListener { showMenu() }
         updateDownloadIcon()
@@ -230,6 +224,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private fun newTab(url: String) {
         val wv = createTabWebView()
         tabs.add(Tab(wv, ""))
+        tabContainer.addView(wv)
         switchTab(tabs.size - 1)
         wv.loadUrl(url)
     }
@@ -237,17 +232,24 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private fun switchTab(index: Int) {
         if (index < 0 || index >= tabs.size) return
         activeTab = index
-        tabContainer.removeAllViews()
-        tabContainer.addView(tabs[index].webView)
+        // Sin recargas: todas las pestañas viven en el contenedor y solo
+        // se muestra la activa. Las demás siguen corriendo (JS, sesiones,
+        // formularios a mitad de cargar: todo se conserva tal cual).
+        tabs.forEachIndexed { i, tab ->
+            tab.webView.visibility = if (i == index) View.VISIBLE else View.GONE
+        }
         urlInput.setText(tabs[index].webView.url ?: "")
         rebuildTabBar()
-        updateNavButtons()
     }
 
     /** Cierra la pestaña actual. Si era la última, abre una nueva (el perfil sigue vivo). */
     private fun closeActiveTab() {
         if (activeTab < 0 || activeTab >= tabs.size) return
-        tabs[activeTab].webView.apply { stopLoading(); destroy() }
+        tabs[activeTab].webView.apply {
+            stopLoading()
+            tabContainer.removeView(this)
+            destroy()
+        }
         tabs.removeAt(activeTab)
         if (tabs.isEmpty()) {
             newTab(homeUrl())
@@ -256,14 +258,45 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }
     }
 
-    /** Menú de 3 puntitos: cerrar pestaña, descargas (Mis Archivos) y recargar. */
+    /**
+     * Menú de 3 puntitos: atrás, adelante (según el historial de la pestaña
+     * activa), cerrar pestaña, descargas (Mis Archivos) y recargar.
+     */
     private fun showMenu() {
         val popup = PopupMenu(this, btnMenu)
-        popup.menu.add(0, 1, 0, getString(R.string.close_tab))
-        popup.menu.add(0, 2, 1, getString(R.string.open_downloads))
-        popup.menu.add(0, 3, 2, getString(R.string.reload))
+        val mBack = popup.menu.add(0, 4, 0, getString(R.string.back))
+            .setIcon(R.drawable.ic_back)
+        val mFwd = popup.menu.add(0, 5, 1, getString(R.string.forward))
+            .setIcon(R.drawable.ic_forward)
+        popup.menu.add(0, 1, 2, getString(R.string.close_tab))
+            .setIcon(R.drawable.ic_close)
+        popup.menu.add(0, 2, 3, getString(R.string.open_downloads))
+            .setIcon(R.drawable.ic_download)
+        popup.menu.add(0, 3, 4, getString(R.string.reload))
+            .setIcon(R.drawable.ic_refresh)
+
+        // Sin historial para atrás/adelante: opciones atenuadas.
+        val wv = activeWebView()
+        mBack.isEnabled = wv?.canGoBack() == true
+        mFwd.isEnabled = wv?.canGoForward() == true
+
+        // Truco interno de Android para que el menú muestre los íconos.
+        try {
+            val field = PopupMenu::class.java.getDeclaredField("mPopup")
+            field.isAccessible = true
+            val helper = field.get(popup)
+            val cls = Class.forName("com.android.internal.view.menu.MenuPopupHelper")
+            cls.getDeclaredMethod(
+                "setOptionalIconsVisible",
+                Boolean::class.javaPrimitiveType
+            ).invoke(helper, true)
+        } catch (e: Exception) {
+        }
+
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                4 -> { activeWebView()?.goBack(); true }
+                5 -> { activeWebView()?.goForward(); true }
                 1 -> { closeActiveTab(); true }
                 2 -> { openFilesApp(); true }
                 3 -> { activeWebView()?.reload(); true }
@@ -271,15 +304,6 @@ abstract class WebSlotActivity : AppCompatActivity() {
             }
         }
         popup.show()
-    }
-
-    /** Prende/apaga los botones de atrás y adelante según el historial de la pestaña activa. */
-    private fun updateNavButtons() {
-        val wv = activeWebView()
-        btnBack.isEnabled = wv?.canGoBack() == true
-        btnForward.isEnabled = wv?.canGoForward() == true
-        btnBack.alpha = if (btnBack.isEnabled) 1f else 0.35f
-        btnForward.alpha = if (btnForward.isEnabled) 1f else 0.35f
     }
 
     /** Botones de pestañas: grandes, con el título de la página. Sin X: se cierran desde arriba. */
@@ -359,14 +383,12 @@ abstract class WebSlotActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 injectSpoof(view)
-                if (view === activeWebView()) updateNavButtons()
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (view === activeWebView()) {
                     urlInput.setText(url)
-                    updateNavButtons()
                 }
             }
         }

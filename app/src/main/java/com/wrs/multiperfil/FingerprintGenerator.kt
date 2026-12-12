@@ -2,7 +2,12 @@ package com.wrs.multiperfil
 
 import kotlin.random.Random
 
-/** Genera huellas móviles coherentes (UA + pantalla + GPU + zona horaria + idioma). */
+/**
+ * Genera huellas móviles coherentes (UA + pantalla + GPU + zona horaria + idioma).
+ * El idioma, los idiomas aceptados y la zona horaria se eligen SIEMPRE juntos
+ * desde una misma "persona" (país), así nunca queda una huella del estilo
+ * "America/Bogota + idioma ruso" que delata ante Cloudflare o Turnstile.
+ */
 object FingerprintGenerator {
 
     private val userAgents = listOf(
@@ -22,13 +27,28 @@ object FingerprintGenerator {
         Triple(384, 854, 2.0), Triple(393, 851, 2.0)
     )
 
-    private val timezones = listOf(
-        "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "America/Mexico_City",
-        "America/Bogota", "America/Lima", "America/Santiago",
-        "America/New_York", "Europe/Madrid", "Europe/London", "UTC"
+    /** País coherente: locale + idiomas + zona horaria siempre coinciden. */
+    private data class Persona(
+        val locale: String,
+        val langs: List<String>,
+        val tz: String
     )
 
-    private val locales = listOf("es-AR", "es-MX", "es-ES", "pt-BR", "en-US", "en-GB")
+    private val personas = listOf(
+        Persona("es-AR", listOf("es-AR", "es", "en"), "America/Argentina/Buenos_Aires"),
+        Persona("es-MX", listOf("es-MX", "es", "en"), "America/Mexico_City"),
+        Persona("es-CO", listOf("es-CO", "es", "en"), "America/Bogota"),
+        Persona("es-PE", listOf("es-PE", "es", "en"), "America/Lima"),
+        Persona("es-CL", listOf("es-CL", "es", "en"), "America/Santiago"),
+        Persona("es-ES", listOf("es-ES", "es", "en"), "Europe/Madrid"),
+        Persona("pt-BR", listOf("pt-BR", "pt", "en"), "America/Sao_Paulo"),
+        Persona("en-US", listOf("en-US", "en"), "America/New_York"),
+        Persona("en-GB", listOf("en-GB", "en"), "Europe/London"),
+        Persona("fr-FR", listOf("fr-FR", "fr", "en"), "Europe/Paris"),
+        Persona("de-DE", listOf("de-DE", "de", "en"), "Europe/Berlin"),
+        Persona("it-IT", listOf("it-IT", "it", "en"), "Europe/Rome"),
+        Persona("ru-RU", listOf("ru-RU", "ru", "en"), "Europe/Moscow")
+    )
 
     private val gpus = listOf(
         "Qualcomm" to "Adreno (TM) 740",
@@ -42,19 +62,17 @@ object FingerprintGenerator {
     fun generate(blockWebRtc: Boolean = true): Fingerprint {
         val rnd = Random(System.nanoTime())
         val scr = screens.random(rnd)
-        val locale = locales.random(rnd)
+        val persona = personas.random(rnd)
         val gpu = gpus.random(rnd)
-        val langs = mutableListOf(locale)
-        if (locale.startsWith("es")) langs.add("en-US") else langs.add("es-419")
         return Fingerprint(
             userAgent = userAgents.random(rnd),
             platform = "Linux armv8l",
-            locale = locale,
-            languages = langs.distinct(),
+            locale = persona.locale,
+            languages = persona.langs,
             screenW = scr.first,
             screenH = scr.second,
             dpr = scr.third,
-            timezone = timezones.random(rnd),
+            timezone = persona.tz,
             webglVendor = gpu.first,
             webglRenderer = gpu.second,
             hardwareConcurrency = listOf(6, 8).random(rnd),
