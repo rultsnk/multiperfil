@@ -47,7 +47,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
-import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.wrs.multiperfil.Profile
 import com.wrs.multiperfil.ProfileStore
@@ -368,8 +368,8 @@ abstract class WebSlotActivity : AppCompatActivity() {
         // fallback de onPageStarted/onPageFinished.
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebSettingsCompat.addDocumentStartJavaScript(
-                    wv.settings, SpoofScript.build(profile), setOf("*")
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv, SpoofScript.build(profile), setOf("*")
                 )
             }
         } catch (e: Exception) {
