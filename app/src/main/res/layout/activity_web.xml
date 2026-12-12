@@ -4,6 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Barra de arriba: link + X (cerrar pestaña) + descargas + tacho rojo -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -11,14 +12,6 @@
         android:orientation="horizontal"
         android:paddingHorizontal="6dp"
         android:paddingVertical="4dp">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/close_profile"
-            android:src="@drawable/ic_back" />
 
         <EditText
             android:id="@+id/editUrl"
@@ -34,25 +27,25 @@
             android:textSize="14sp" />
 
         <ImageButton
-            android:id="@+id/btnGo"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:id="@+id/btnCloseTab"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/url_hint"
-            android:src="@drawable/ic_go" />
+            android:contentDescription="@string/close_tab"
+            android:src="@drawable/ic_close" />
 
         <ImageButton
             android:id="@+id/btnDownload"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/open_downloads"
             android:src="@drawable/ic_download" />
 
         <ImageButton
             android:id="@+id/btnDelete"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/delete"
             android:src="@drawable/ic_delete" />
@@ -65,8 +58,42 @@
         android:layout_height="wrap_content"
         android:max="100" />
 
-    <WebView
-        android:id="@+id/webView"
+    <!-- Acá viven las pestañas del grupo -->
+    <FrameLayout
+        android:id="@+id/tabContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- Barra de abajo: pestañas del grupo + botón + -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        android:elevation="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="6dp">
+
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/tabBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <ImageButton
+            android:id="@+id/btnNewTab"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/new_tab"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
 </LinearLayout>

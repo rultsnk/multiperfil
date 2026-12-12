@@ -30,4 +30,6 @@
     <string name="download_failed">No se pudo iniciar la descarga</string>
     <string name="download_not_supported">Este archivo no se puede descargar desde acá</string>
     <string name="open_downloads">Descargas</string>
+    <string name="new_tab">Nueva pestaña</string>
+    <string name="close_tab">Cerrar pestaña actual</string>
 </resources>

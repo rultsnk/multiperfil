@@ -34,7 +34,7 @@ class EditProfileActivity : AppCompatActivity() {
         fingerprint = existing?.fingerprint ?: FingerprintGenerator.generate()
 
         editName.setText(existing?.name ?: "")
-        editUrl.setText(existing?.startUrl ?: "https://www.google.com")
+        editUrl.setText(existing?.startUrl ?: "https://www.whatismyip.com")
         switchWebRtc.isChecked = fingerprint.blockWebRtc
 
         findViewById<Button>(R.id.btnRegen).setOnClickListener {
@@ -64,7 +64,7 @@ class EditProfileActivity : AppCompatActivity() {
         fingerprint = fingerprint.copy(blockWebRtc = switchWebRtc.isChecked)
 
         val startUrl = editUrl.text?.toString()?.trim().orEmpty()
-            .ifEmpty { "https://www.google.com" }
+            .ifEmpty { "https://www.whatismyip.com" }
 
         val profiles = ProfileStore.load()
         val existing = profiles.firstOrNull { it.id == profileId }

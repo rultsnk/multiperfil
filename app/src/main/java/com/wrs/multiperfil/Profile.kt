@@ -38,7 +38,7 @@ data class Profile(
     val id: String = UUID.randomUUID().toString(),
     var name: String,
     var notes: String = "",
-    var startUrl: String = "https://www.google.com",
+    var startUrl: String = "https://www.whatismyip.com",
     var proxy: ProxyConfig? = null,
     var fingerprint: Fingerprint,
     val createdAt: Long = System.currentTimeMillis()

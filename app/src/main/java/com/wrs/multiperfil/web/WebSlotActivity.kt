@@ -3,6 +3,7 @@ package com.wrs.multiperfil.web
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -10,13 +11,17 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.view.View
+import android.provider.MediaStore
+import android.text.TextUtils
+import android.util.Base64
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -25,8 +30,11 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -43,29 +51,42 @@ import com.wrs.multiperfil.ProfileStore
 import com.wrs.multiperfil.R
 import com.wrs.multiperfil.SlotState
 import java.io.File
+import java.io.FileOutputStream
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executor
 
 /**
- * Navegador de un perfil. Cada subclase corre en su propio proceso Android
- * (android:process=":webN"), y ese proceso usa un directorio de datos de
- * WebView propio: cookies, localStorage, caché e historial quedan aislados
- * por perfil, y el proxy se aplica solo a este proceso.
+ * Navegador de un perfil con PESTAÑAS EN GRUPO.
+ * Cada subclase corre en su propio proceso Android (android:process=":webN"),
+ * con su directorio de datos de WebView propio: cookies, localStorage, caché
+ * e historial quedan aislados por perfil. Todas las pestañas del grupo
+ * comparten esa identidad (mismas cookies y misma huella).
+ *
+ * Barras:
+ * - Arriba: link + X (cerrar pestaña actual) + flechita de descargas + tacho rojo (borrar perfil).
+ * - Abajo: pestañas del grupo (tocar para cambiar) + botón "+" (pestaña nueva).
  */
 abstract class WebSlotActivity : AppCompatActivity() {
 
     abstract val slotIndex: Int
 
     protected lateinit var profile: Profile
-    private lateinit var webView: WebView
     private lateinit var urlInput: EditText
     private lateinit var progressBar: ProgressBar
+    private lateinit var tabContainer: FrameLayout
+    private lateinit var tabBar: LinearLayout
     private lateinit var btnDownload: ImageButton
     private var bridge: LocalProxyBridge? = null
     private var activeDownloads = 0
     private var downloadsDone = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private class Tab(val webView: WebView, var title: String)
+
+    private val tabs = mutableListOf<Tab>()
+    private var activeTab = -1
 
     // Selector de archivos del sistema para subir (ej: foto de perfil)
     private val fileChooserLauncher = registerForActivityResult(
@@ -78,13 +99,32 @@ abstract class WebSlotActivity : AppCompatActivity() {
         )
     }
 
-    // Aviso del sistema cuando termina una descarga
+    // Aviso del sistema cuando termina una descarga de DownloadManager
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (DownloadManager.ACTION_DOWNLOAD_COMPLETE == intent.action) {
-                activeDownloads = (activeDownloads - 1).coerceAtLeast(0)
-                if (activeDownloads == 0) downloadsDone = true
-                updateDownloadIcon()
+                downloadFinished()
+            }
+        }
+    }
+
+    /** Recibe archivos blob: (los que WebView no puede bajar solo) desde JavaScript. */
+    inner class BlobSaver {
+        @JavascriptInterface
+        fun onBlob(dataUrl: String) {
+            runOnUiThread {
+                if (dataUrl.startsWith("data:")) {
+                    Thread {
+                        val ok = saveDataUrl(dataUrl)
+                        runOnUiThread {
+                            downloadFinished()
+                            if (!ok) toastDownloadFailed()
+                        }
+                    }.start()
+                } else {
+                    downloadFinished()
+                    toastDownloadFailed()
+                }
             }
         }
     }
@@ -136,56 +176,128 @@ abstract class WebSlotActivity : AppCompatActivity() {
 
         urlInput = findViewById(R.id.editUrl)
         progressBar = findViewById(R.id.progress)
-        webView = findViewById(R.id.webView)
-        setupWebView()
-        setupDownloads()
+        tabContainer = findViewById(R.id.tabContainer)
+        tabBar = findViewById(R.id.tabBar)
+        btnDownload = findViewById(R.id.btnDownload)
 
-        if (needsWipe) wipeWebViewData()
+        // X: cerrar la pestaña actual
+        findViewById<ImageButton>(R.id.btnCloseTab).setOnClickListener { closeActiveTab() }
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
-        }
-        findViewById<ImageButton>(R.id.btnGo).setOnClickListener { loadFromBar() }
-
-        // Botón rojo: borrar este perfil y todos sus datos
+        // Tacho rojo: borrar el perfil con todos sus datos
         findViewById<ImageButton>(R.id.btnDelete).apply {
             imageTintList = ColorStateList.valueOf(Color.parseColor("#F44336"))
             setOnClickListener { confirmDeleteProfile() }
         }
 
-        // Flechita de descargas: gris = nada, verde = descargando, azul = lista
-        btnDownload = findViewById(R.id.btnDownload)
-        btnDownload.setOnClickListener {
-            try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) {}
-        }
+        // Flechita de descargas: gris = nada, verde = descargando, azul = lista.
+        // Al tocarla abre la app Mis Archivos del sistema.
+        btnDownload.setOnClickListener { openFilesApp() }
         updateDownloadIcon()
 
-        ContextCompat.registerReceiver(
-            this, downloadReceiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        // +: abrir una pestaña nueva del grupo
+        findViewById<ImageButton>(R.id.btnNewTab).apply {
+            imageTintList = ColorStateList.valueOf(Color.parseColor("#4F6DF5"))
+            setOnClickListener { newTab(homeUrl()) }
+        }
+
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO) {
                 loadFromBar()
                 true
             } else false
         }
+
+        ContextCompat.registerReceiver(
+            this, downloadReceiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                val wv = activeWebView()
+                if (wv != null && wv.canGoBack()) wv.goBack() else finish()
             }
         })
 
         applyProxy {
-            webView.loadUrl(profile.startUrl.ifEmpty { "https://www.google.com" })
+            newTab(homeUrl())
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
+    // ---------------------------------------------------------------- pestañas
+
+    private fun homeUrl(): String =
+        profile.startUrl.ifEmpty { "https://www.whatismyip.com" }
+
+    private fun activeWebView(): WebView? = tabs.getOrNull(activeTab)?.webView
+
+    private fun newTab(url: String) {
+        val wv = createTabWebView()
+        tabs.add(Tab(wv, ""))
+        switchTab(tabs.size - 1)
+        wv.loadUrl(url)
+    }
+
+    private fun switchTab(index: Int) {
+        if (index < 0 || index >= tabs.size) return
+        activeTab = index
+        tabContainer.removeAllViews()
+        tabContainer.addView(tabs[index].webView)
+        urlInput.setText(tabs[index].webView.url ?: "")
+        rebuildTabBar()
+    }
+
+    /** Cierra la pestaña actual. Si era la última, abre una nueva (el perfil sigue vivo). */
+    private fun closeActiveTab() {
+        if (activeTab < 0 || activeTab >= tabs.size) return
+        tabs[activeTab].webView.apply { stopLoading(); destroy() }
+        tabs.removeAt(activeTab)
+        if (tabs.isEmpty()) {
+            newTab(homeUrl())
+        } else {
+            switchTab(minOf(activeTab, tabs.size - 1))
+        }
+    }
+
+    /** Botones de pestañas: grandes, con el título de la página. Sin X: se cierran desde arriba. */
+    private fun rebuildTabBar() {
+        tabBar.removeAllViews()
+        val density = resources.displayMetrics.density
+        tabs.forEachIndexed { i, tab ->
+            val btn = Button(this)
+            btn.text = tab.title.ifEmpty { "Pestaña ${i + 1}" }
+            btn.isAllCaps = false
+            btn.textSize = 13f
+            btn.maxLines = 1
+            btn.ellipsize = TextUtils.TruncateAt.END
+            btn.setTextColor(
+                if (i == activeTab) Color.WHITE else Color.parseColor("#616161")
+            )
+            btn.setBackgroundResource(
+                if (i == activeTab) R.drawable.tab_bg_active else R.drawable.tab_bg_inactive
+            )
+            btn.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+            btn.minWidth = (88 * density).toInt()
+            btn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (44 * density).toInt()
+            ).apply { marginEnd = (6 * density).toInt() }
+            btn.setOnClickListener { switchTab(i) }
+            tabBar.addView(btn)
+        }
+    }
+
+    // ---------------------------------------------------------------- webview
+
+    private fun createTabWebView(): WebView {
+        val wv = WebView(this)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
         val fp = profile.fingerprint
-        webView.settings.apply {
+        wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -199,17 +311,17 @@ abstract class WebSlotActivity : AppCompatActivity() {
             setGeolocationEnabled(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.addJavascriptInterface(BlobSaver(), "MpFileSaver")
 
-        webView.webViewClient = object : WebViewClient() {
+        wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
             ): Boolean {
                 val url = request.url
                 return if (url.scheme == "http" || url.scheme == "https") {
-                    false // cargar dentro del perfil
+                    false // cargar dentro de la pestaña
                 } else {
                     try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (e: Exception) {}
                     true
@@ -218,19 +330,29 @@ abstract class WebSlotActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                urlInput.setText(url)
-                injectSpoof()
+                if (view === activeWebView()) urlInput.setText(url)
+                injectSpoof(view)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                injectSpoof()
+                injectSpoof(view)
             }
         }
-        webView.webChromeClient = object : WebChromeClient() {
+        wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                progressBar.progress = newProgress
-                progressBar.isVisible = newProgress < 100
+                if (view === activeWebView()) {
+                    progressBar.progress = newProgress
+                    progressBar.isVisible = newProgress < 100
+                }
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                val idx = tabs.indexOfFirst { it.webView === view }
+                if (idx >= 0 && !title.isNullOrBlank()) {
+                    tabs[idx].title = title
+                    rebuildTabBar()
+                }
             }
 
             override fun onGeolocationPermissionsShowPrompt(
@@ -255,13 +377,223 @@ abstract class WebSlotActivity : AppCompatActivity() {
                 }
             }
         }
+        setupDownloads(wv)
+        return wv
     }
 
-    private fun injectSpoof() {
+    private fun injectSpoof(view: WebView?) {
         try {
-            webView.evaluateJavascript(SpoofScript.build(profile), null)
+            view?.evaluateJavascript(SpoofScript.build(profile), null)
         } catch (e: Exception) {
         }
+    }
+
+    // ---------------------------------------------------------------- descargas
+
+    private fun downloadStarted() {
+        activeDownloads++
+        downloadsDone = false
+        updateDownloadIcon()
+    }
+
+    private fun downloadFinished() {
+        activeDownloads = (activeDownloads - 1).coerceAtLeast(0)
+        if (activeDownloads == 0) downloadsDone = true
+        updateDownloadIcon()
+    }
+
+    private fun toastDownloadFailed() {
+        Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Descargas de TODO tipo:
+     * - http/https: por DownloadManager (con notificación del sistema).
+     * - data: (ej: imágenes generadas): decodificado directo.
+     * - blob: (ej: perchance.org y muchas webs modernas): se rescata vía JavaScript.
+     */
+    private fun setupDownloads(wv: WebView) {
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            when {
+                url.startsWith("http") ->
+                    downloadViaManager(url, userAgent, contentDisposition, mimeType)
+                url.startsWith("data:") -> {
+                    downloadStarted()
+                    Thread {
+                        val ok = saveDataUrl(url)
+                        runOnUiThread {
+                            downloadFinished()
+                            if (!ok) toastDownloadFailed()
+                        }
+                    }.start()
+                }
+                url.startsWith("blob:") -> {
+                    downloadStarted()
+                    downloadBlob(wv, url)
+                }
+                else -> toastDownloadFailed()
+            }
+        }
+    }
+
+    private fun downloadViaManager(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String
+    ) {
+        try {
+            val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setMimeType(mimeType)
+                .setTitle(name)
+                .setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            request.addRequestHeader("User-Agent", userAgent)
+            val cookies = CookieManager.getInstance().getCookie(url)
+            if (cookies != null) request.addRequestHeader("Cookie", cookies)
+            getSystemService(DownloadManager::class.java).enqueue(request)
+            downloadStarted()
+        } catch (e: Exception) {
+            toastDownloadFailed()
+        }
+    }
+
+    /** Rescata un blob: con fetch + FileReader y lo pasa a BlobSaver como data: URL. */
+    private fun downloadBlob(wv: WebView, blobUrl: String) {
+        val js = """
+        (function(){
+          try {
+            fetch('$blobUrl').then(function(r){ return r.blob(); }).then(function(b){
+              var fr = new FileReader();
+              fr.onload = function(){ MpFileSaver.onBlob(fr.result); };
+              fr.onerror = function(){ MpFileSaver.onBlob(''); };
+              fr.readAsDataURL(b);
+            }).catch(function(){ MpFileSaver.onBlob(''); });
+          } catch (e) { MpFileSaver.onBlob(''); }
+        })();
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    /** Decodifica un data: URL y lo guarda en Download. */
+    private fun saveDataUrl(dataUrl: String): Boolean {
+        return try {
+            val comma = dataUrl.indexOf(',')
+            if (comma < 0) return false
+            val meta = dataUrl.substring(5, comma)
+            val parts = meta.split(";")
+            val mime = parts.firstOrNull { it.contains("/") } ?: "application/octet-stream"
+            val isBase64 = parts.any { it.equals("base64", true) }
+            val payload = dataUrl.substring(comma + 1)
+            val bytes = if (isBase64) {
+                Base64.decode(payload, Base64.DEFAULT)
+            } else {
+                payload.toByteArray(Charsets.ISO_8859_1)
+            }
+            val name = "descarga_" + System.currentTimeMillis() + "." + extFor(mime)
+            saveBytesToDownloads(name, mime, bytes)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Guarda bytes en la carpeta Download pública (sin permisos: MediaStore). */
+    private fun saveBytesToDownloads(name: String, mime: String, bytes: ByteArray): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                ) ?: return false
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                contentResolver.update(uri, done, null, null)
+                true
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS
+                )
+                dir.mkdirs()
+                FileOutputStream(File(dir, name)).use { it.write(bytes) }
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun extFor(mime: String): String = when {
+        mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+        mime.contains("png") -> "png"
+        mime.contains("gif") -> "gif"
+        mime.contains("webp") -> "webp"
+        mime.contains("svg") -> "svg"
+        mime.contains("bmp") -> "bmp"
+        mime.contains("mp4") -> "mp4"
+        mime.contains("webm") -> "webm"
+        mime.contains("quicktime") -> "mov"
+        mime.contains("mp3") || mime.contains("mpeg") -> "mp3"
+        mime.contains("ogg") -> "ogg"
+        mime.contains("wav") -> "wav"
+        mime.contains("aac") -> "aac"
+        mime.contains("pdf") -> "pdf"
+        mime.contains("zip") -> "zip"
+        mime.contains("rar") -> "rar"
+        mime.contains("json") -> "json"
+        mime.contains("csv") -> "csv"
+        mime.contains("excel") || mime.contains("spreadsheet") -> "xlsx"
+        mime.contains("word") || mime.contains("document") -> "docx"
+        mime.contains("html") -> "html"
+        mime.contains("plain") -> "txt"
+        else -> "bin"
+    }
+
+    /** Abre la app de archivos del sistema ("Mis Archivos" en Samsung, etc.). */
+    private fun openFilesApp() {
+        val gestores = listOf(
+            "com.sec.android.app.myfiles",        // Samsung "Mis archivos"
+            "com.google.android.apps.nbu.files",  // Files by Google
+            "com.android.fileexplorer",            // Xiaomi
+            "com.huawei.hidisk",                   // Huawei
+            "com.coloros.filemanager"              // OPPO
+        )
+        for (pkg in gestores) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                startActivity(intent)
+                return
+            }
+        }
+        try {
+            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (e: Exception) {
+        }
+    }
+
+    // ---------------------------------------------------------------- varios
+
+    /** Buscador por defecto: Yandex. Si tiene punto y sin espacios, se trata como URL. */
+    private fun loadFromBar() {
+        val text = urlInput.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val target = if (text.startsWith("http://") || text.startsWith("https://")) {
+            text
+        } else if (text.contains(".") && !text.contains(" ")) {
+            "https://$text"
+        } else {
+            "https://yandex.com/search/?text=" + URLEncoder.encode(text, "UTF-8")
+        }
+        activeWebView()?.loadUrl(target)
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm.hideSoftInputFromWindow(urlInput.windowToken, 0)
     }
 
     private fun applyProxy(onReady: () -> Unit) {
@@ -299,17 +631,6 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun loadFromBar() {
-        var text = urlInput.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) return
-        if (!text.startsWith("http://") && !text.startsWith("https://")) {
-            text = "https://$text"
-        }
-        webView.loadUrl(text)
-        val imm = getSystemService(InputMethodManager::class.java)
-        imm.hideSoftInputFromWindow(urlInput.windowToken, 0)
-    }
-
     private fun confirmDeleteProfile() {
         AlertDialog.Builder(this)
             .setTitle(profile.name)
@@ -335,35 +656,6 @@ abstract class WebSlotActivity : AppCompatActivity() {
         btnDownload.imageTintList = ColorStateList.valueOf(color)
     }
 
-    /** Descargas a la carpeta Download del sistema, sin permisos de almacenamiento. */
-    private fun setupDownloads() {
-        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            if (!url.startsWith("http")) {
-                Toast.makeText(this, R.string.download_not_supported, Toast.LENGTH_SHORT).show()
-                return@setDownloadListener
-            }
-            try {
-                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                val request = DownloadManager.Request(Uri.parse(url))
-                    .setMimeType(mimeType)
-                    .setTitle(name)
-                    .setNotificationVisibility(
-                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                    )
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                request.addRequestHeader("User-Agent", userAgent)
-                val cookies = CookieManager.getInstance().getCookie(url)
-                if (cookies != null) request.addRequestHeader("Cookie", cookies)
-                getSystemService(DownloadManager::class.java).enqueue(request)
-                activeDownloads++
-                downloadsDone = false
-                updateDownloadIcon()
-            } catch (e: Exception) {
-                Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
     /** Borra los archivos del directorio de datos de WebView de este slot. */
     private fun wipeSlotFiles() {
         try {
@@ -374,7 +666,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }
     }
 
-    /** Limpieza vía API: cookies, storage, caché, formularios e historial. */
+    /** Limpieza vía API: cookies, storage, caché, formularios e historial de todas las pestañas. */
     private fun wipeWebViewData() {
         try {
             val cm = CookieManager.getInstance()
@@ -382,9 +674,11 @@ abstract class WebSlotActivity : AppCompatActivity() {
             cm.removeSessionCookies(null)
             cm.flush()
             WebStorage.getInstance().deleteAllData()
-            webView.clearCache(true)
-            webView.clearFormData()
-            webView.clearHistory()
+            tabs.forEach { t ->
+                t.webView.clearCache(true)
+                t.webView.clearFormData()
+                t.webView.clearHistory()
+            }
         } catch (e: Exception) {
         }
     }
@@ -392,7 +686,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
     override fun onDestroy() {
         try { unregisterReceiver(downloadReceiver) } catch (e: Exception) {}
         bridge?.stop()
-        webView.destroy()
+        tabs.forEach { try { it.webView.destroy() } catch (e: Exception) {} }
         super.onDestroy()
     }
 }
