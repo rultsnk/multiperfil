@@ -149,7 +149,7 @@ class LocalProxyBridge(
             val p = pass.toByteArray(Charsets.UTF_8)
             out.write(byteArrayOf(0x01, u.size.toByte()))
             out.write(u)
-            out.write(p.size.toByte())
+            out.write(p.size)
             out.write(p)
             out.flush()
             if (inp.read() != 0x01 || inp.read() != 0x00) return false
