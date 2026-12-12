@@ -91,6 +91,13 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private var downloadsDone = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
+    // Puente blob: existe SOLO mientras dura una descarga blob.
+    // Si el WebView no acepta la interfaz en la página actual, se vuelve
+    // persistente (fallback) para que las descargas sigan funcionando.
+    private var blobWv: WebView? = null
+    private var pendingBlobs = 0
+    private var blobBridgePersistent = false
+
     private class Tab(val webView: WebView, var title: String)
 
     private val tabs = mutableListOf<Tab>()
@@ -121,6 +128,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onBlob(dataUrl: String) {
             runOnUiThread {
+                blobBridgeDone()
                 if (dataUrl.startsWith("data:")) {
                     Thread {
                         val ok = saveDataUrl(dataUrl)
@@ -361,7 +369,9 @@ abstract class WebSlotActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-        wv.addJavascriptInterface(BlobSaver(), "MpFileSaver")
+        // OJO: MpFileSaver ya NO se agrega acá. Un objeto puente Java visible
+        // en todas las páginas es una señal de automatización clarísima:
+        // ahora se agrega SOLO mientras dura una descarga blob (ver downloadBlob).
 
         // Huella inyectada ANTES de que corra cualquier script de la página
         // (y también en cada iframe). Si el WebView no lo soporta, queda el
@@ -529,21 +539,52 @@ abstract class WebSlotActivity : AppCompatActivity() {
         }
     }
 
-    /** Rescata un blob: con fetch + FileReader y lo pasa a BlobSaver como data: URL. */
+    /**
+     * Rescata un blob: con fetch + FileReader y lo pasa a BlobSaver como data: URL.
+     * El puente MpFileSaver se agrega recién AHORA y se quita al terminar:
+     * mientras se navega, ninguna página ve un objeto Java sospechoso.
+     */
     private fun downloadBlob(wv: WebView, blobUrl: String) {
-        val js = """
+        blobWv = wv
+        pendingBlobs++
+        if (!blobBridgePersistent) wv.addJavascriptInterface(BlobSaver(), "MpFileSaver")
+        // ¿El puente quedó visible en la página actual?
+        wv.evaluateJavascript(
+            "(function(){try{return typeof MpFileSaver!=='undefined';}catch(e){return false;}})()"
+        ) { visible ->
+            if (visible == "true") {
+                wv.evaluateJavascript(blobJs(blobUrl), null)
+            } else {
+                // Este WebView no inyecta la interfaz en la página actual:
+                // dejarla persistente (vale desde la próxima página) y avisar.
+                blobBridgePersistent = true
+                blobBridgeDone()
+                downloadFinished()
+                toastDownloadFailed()
+            }
+        }
+    }
+
+    private fun blobJs(blobUrl: String): String = """
         (function(){
           try {
             fetch('$blobUrl').then(function(r){ return r.blob(); }).then(function(b){
               var fr = new FileReader();
-              fr.onload = function(){ MpFileSaver.onBlob(fr.result); };
-              fr.onerror = function(){ MpFileSaver.onBlob(''); };
+              fr.onload = function(){ try { MpFileSaver.onBlob(fr.result); } catch (e) {} };
+              fr.onerror = function(){ try { MpFileSaver.onBlob(''); } catch (e) {} };
               fr.readAsDataURL(b);
-            }).catch(function(){ MpFileSaver.onBlob(''); });
-          } catch (e) { MpFileSaver.onBlob(''); }
+            }).catch(function(){ try { MpFileSaver.onBlob(''); } catch (e) {} });
+          } catch (e) { try { MpFileSaver.onBlob(''); } catch (e) {} }
         })();
-        """.trimIndent()
-        wv.evaluateJavascript(js, null)
+    """.trimIndent()
+
+    /** Saca el puente MpFileSaver cuando no quedan descargas blob pendientes. */
+    private fun blobBridgeDone() {
+        pendingBlobs = (pendingBlobs - 1).coerceAtLeast(0)
+        if (pendingBlobs == 0 && !blobBridgePersistent) {
+            try { blobWv?.removeJavascriptInterface("MpFileSaver") } catch (e: Exception) {}
+            blobWv = null
+        }
     }
 
     /** Decodifica un data: URL y lo guarda en Download. */

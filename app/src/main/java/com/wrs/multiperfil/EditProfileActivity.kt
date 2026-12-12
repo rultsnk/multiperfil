@@ -1,5 +1,7 @@
 package com.wrs.multiperfil
 
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Bundle
 import android.webkit.WebSettings
 import android.widget.Button
@@ -56,16 +58,20 @@ class EditProfileActivity : AppCompatActivity() {
         updateSummary()
     }
 
-    /** Huella nueva con los valores REALES del dispositivo (UA, pantalla, núcleos). */
+    /** Huella nueva con los valores REALES del dispositivo (UA, pantalla, núcleos, RAM). */
     private fun newFingerprint(): Fingerprint {
         val dm = resources.displayMetrics
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
         return FingerprintGenerator.generate(
             blockWebRtc = switchWebRtc.isChecked,
             realUserAgent = WebSettings.getDefaultUserAgent(this),
             screenW = (dm.widthPixels / dm.density).toInt(),
             screenH = (dm.heightPixels / dm.density).toInt(),
             dpr = dm.density.toDouble(),
-            realCores = Runtime.getRuntime().availableProcessors()
+            realCores = Runtime.getRuntime().availableProcessors(),
+            realRamBytes = mi.totalMem
         )
     }
 

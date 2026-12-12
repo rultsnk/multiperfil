@@ -54,6 +54,7 @@ object FingerprintGenerator {
      * @param screenW/screenH pantalla real en px CSS (px / densidad).
      * @param dpr densidad real de pantalla.
      * @param realCores núcleos reales del dispositivo.
+     * @param realRamBytes RAM total real del dispositivo.
      */
     fun generate(
         blockWebRtc: Boolean,
@@ -61,13 +62,24 @@ object FingerprintGenerator {
         screenW: Int,
         screenH: Int,
         dpr: Double,
-        realCores: Int
+        realCores: Int,
+        realRamBytes: Long
     ): Fingerprint {
         val rnd = Random(System.nanoTime())
         val persona = personas.random(rnd)
+        // deviceMemory: Chrome solo reporta cubos potencias de 2
+        // (0.25/0.5/1/2/4/8). Reportar "6 GB" es imposible en Chrome real
+        // y delata el parche: se reporta el cubo real del dispositivo.
+        val gb = realRamBytes / (1024.0 * 1024 * 1024)
+        val deviceMemory = when {
+            gb >= 8 -> 8
+            gb >= 4 -> 4
+            gb >= 2 -> 2
+            else -> 1
+        }
         return Fingerprint(
             userAgent = realUserAgent,
-            platform = "Linux armv8l",
+            platform = "",   // ya no se finge: el valor real es el correcto
             locale = persona.locale,
             languages = persona.langs,
             screenW = screenW,
@@ -77,7 +89,7 @@ object FingerprintGenerator {
             webglVendor = "GPU real del dispositivo",
             webglRenderer = "GPU real del dispositivo",
             hardwareConcurrency = realCores,
-            deviceMemory = listOf(4, 6, 8).random(rnd),
+            deviceMemory = deviceMemory,
             maxTouchPoints = 5,
             canvasSeed = rnd.nextInt(1, 999999),
             blockWebRtc = blockWebRtc
