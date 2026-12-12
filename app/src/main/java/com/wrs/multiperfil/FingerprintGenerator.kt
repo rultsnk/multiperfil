@@ -27,27 +27,42 @@ object FingerprintGenerator {
         Triple(384, 854, 2.0), Triple(393, 851, 2.0)
     )
 
-    /** País coherente: locale + idiomas + zona horaria siempre coinciden. */
+    /** País coherente: locale + idiomas + zona horaria + nombre para el perfil. */
     private data class Persona(
         val locale: String,
         val langs: List<String>,
-        val tz: String
+        val tz: String,
+        val country: String,
+        val states: List<String>
     )
 
     private val personas = listOf(
-        Persona("es-AR", listOf("es-AR", "es", "en"), "America/Argentina/Buenos_Aires"),
-        Persona("es-MX", listOf("es-MX", "es", "en"), "America/Mexico_City"),
-        Persona("es-CO", listOf("es-CO", "es", "en"), "America/Bogota"),
-        Persona("es-PE", listOf("es-PE", "es", "en"), "America/Lima"),
-        Persona("es-CL", listOf("es-CL", "es", "en"), "America/Santiago"),
-        Persona("es-ES", listOf("es-ES", "es", "en"), "Europe/Madrid"),
-        Persona("pt-BR", listOf("pt-BR", "pt", "en"), "America/Sao_Paulo"),
-        Persona("en-US", listOf("en-US", "en"), "America/New_York"),
-        Persona("en-GB", listOf("en-GB", "en"), "Europe/London"),
-        Persona("fr-FR", listOf("fr-FR", "fr", "en"), "Europe/Paris"),
-        Persona("de-DE", listOf("de-DE", "de", "en"), "Europe/Berlin"),
-        Persona("it-IT", listOf("it-IT", "it", "en"), "Europe/Rome"),
-        Persona("ru-RU", listOf("ru-RU", "ru", "en"), "Europe/Moscow")
+        Persona("es-AR", listOf("es-AR", "es", "en"), "America/Argentina/Buenos_Aires",
+            "Argentina", listOf("Buenos Aires", "Córdoba", "Santa Fe", "Mendoza")),
+        Persona("es-MX", listOf("es-MX", "es", "en"), "America/Mexico_City",
+            "México", listOf("CDMX", "Jalisco", "Nuevo León", "Puebla")),
+        Persona("es-CO", listOf("es-CO", "es", "en"), "America/Bogota",
+            "Colombia", listOf("Bogotá D.C.", "Antioquia", "Valle del Cauca", "Atlántico")),
+        Persona("es-PE", listOf("es-PE", "es", "en"), "America/Lima",
+            "Perú", listOf("Lima", "Arequipa", "La Libertad", "Cusco")),
+        Persona("es-CL", listOf("es-CL", "es", "en"), "America/Santiago",
+            "Chile", listOf("Santiago", "Valparaíso", "Biobío", "Antofagasta")),
+        Persona("es-ES", listOf("es-ES", "es", "en"), "Europe/Madrid",
+            "España", listOf("Madrid", "Cataluña", "Andalucía", "Valencia")),
+        Persona("pt-BR", listOf("pt-BR", "pt", "en"), "America/Sao_Paulo",
+            "Brasil", listOf("São Paulo", "Río de Janeiro", "Minas Gerais", "Bahía")),
+        Persona("en-US", listOf("en-US", "en"), "America/New_York",
+            "Estados Unidos", listOf("Nueva York", "Florida", "Massachusetts", "Virginia")),
+        Persona("en-GB", listOf("en-GB", "en"), "Europe/London",
+            "Reino Unido", listOf("Inglaterra", "Escocia", "Gales", "Irlanda del Norte")),
+        Persona("fr-FR", listOf("fr-FR", "fr", "en"), "Europe/Paris",
+            "Francia", listOf("Isla de Francia", "Provenza", "Normandía", "Occitania")),
+        Persona("de-DE", listOf("de-DE", "de", "en"), "Europe/Berlin",
+            "Alemania", listOf("Baviera", "Berlín", "Hesse", "Sajonia")),
+        Persona("it-IT", listOf("it-IT", "it", "en"), "Europe/Rome",
+            "Italia", listOf("Lacio", "Lombardía", "Toscana", "Sicilia")),
+        Persona("ru-RU", listOf("ru-RU", "ru", "en"), "Europe/Moscow",
+            "Rusia", listOf("Moscú", "San Petersburgo", "Tatarstán", "Novosibirsk"))
     )
 
     private val gpus = listOf(
@@ -81,5 +96,12 @@ object FingerprintGenerator {
             canvasSeed = rnd.nextInt(1, 999999),
             blockWebRtc = blockWebRtc
         )
+    }
+
+    /** Nombre sugerido del perfil: País - Estado/Provincia acorde a la huella. */
+    fun nameFor(fp: Fingerprint): String {
+        val p = personas.firstOrNull { it.locale == fp.locale } ?: personas.first()
+        val state = p.states.random(Random(System.nanoTime()))
+        return p.country + " - " + state
     }
 }

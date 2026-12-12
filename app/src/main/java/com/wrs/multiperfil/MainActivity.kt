@@ -1,8 +1,13 @@
 package com.wrs.multiperfil
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -48,11 +53,64 @@ class MainActivity : AppCompatActivity() {
         recycler.adapter = adapter
 
         findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { openEditor(null) }
+
+        showWelcomeIfNeeded()
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
+    }
+
+    /**
+     * Cartel de bienvenida: solo la PRIMERA vez que se usa la app
+     * (si se borran los datos de la app, vuelve a aparecer).
+     * Bordes violetas, interior gris y botón "Entendido" verde abajo.
+     */
+    private fun showWelcomeIfNeeded() {
+        val prefs = getSharedPreferences("mp_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("welcomed", false)) return
+
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.welcome_bg)
+            setPadding(pad, pad, pad, (12 * density).toInt())
+        }
+        val text = TextView(this).apply {
+            text = getString(R.string.welcome_msg)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setLineSpacing(0f, 1.15f)
+        }
+        val btnOk = Button(this).apply {
+            text = getString(R.string.welcome_ok)
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            textSize = 16f
+            setBackgroundResource(R.drawable.btn_ok_bg)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (48 * density).toInt()
+            ).apply { topMargin = (16 * density).toInt() }
+        }
+        root.addView(text)
+        root.addView(btnOk)
+
+        val dialog = AlertDialog.Builder(this).create().apply {
+            setView(root)
+            setCancelable(false)
+        }
+        btnOk.setOnClickListener {
+            prefs.edit().putBoolean("welcomed", true).apply()
+            dialog.dismiss()
+        }
+        dialog.show()
+        // Ancho adaptado a la pantalla, sin tocar los bordes.
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val maxW = (resources.displayMetrics.widthPixels * 0.86f).toInt()
+        dialog.window?.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
     private fun refresh() {

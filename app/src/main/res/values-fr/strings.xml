@@ -35,4 +35,6 @@
     <string name="back">Retour</string>
     <string name="forward">Avancer</string>
     <string name="menu">Menu</string>
+    <string name="welcome_msg">Bienvenue ! Pour utiliser cette application avec une efficacité totale, il est recommandé de créer un nouveau profil avec le bouton + et de vérifier les détails nécessaires pour utiliser un VPN externe qui correspond correctement à l\'emplacement généré.</string>
+    <string name="welcome_ok">Compris</string>
 </resources>

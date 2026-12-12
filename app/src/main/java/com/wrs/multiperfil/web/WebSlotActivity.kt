@@ -325,6 +325,8 @@ abstract class WebSlotActivity : AppCompatActivity() {
             )
             btn.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
             btn.minWidth = (88 * density).toInt()
+            // Tope de ancho: los títulos largos se cortan con "..." (ej: "Yutu...")
+            btn.maxWidth = (160 * density).toInt()
             btn.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 (44 * density).toInt()

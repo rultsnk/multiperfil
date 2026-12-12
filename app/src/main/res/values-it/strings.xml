@@ -35,4 +35,6 @@
     <string name="back">Indietro</string>
     <string name="forward">Avanti</string>
     <string name="menu">Menù</string>
+    <string name="welcome_msg">Benvenuto! Per usare questa app con la massima efficienza, si consiglia di creare un nuovo profilo con il pulsante + e di controllare i dettagli necessari per usare una VPN esterna che corrisponda correttamente alla posizione generata.</string>
+    <string name="welcome_ok">Capito</string>
 </resources>

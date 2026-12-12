@@ -12,6 +12,7 @@ class EditProfileActivity : AppCompatActivity() {
 
     private var profileId: String? = null
     private lateinit var fingerprint: Fingerprint
+    private var suggestedName = ""
 
     private lateinit var editName: TextInputEditText
     private lateinit var editUrl: TextInputEditText
@@ -33,12 +34,21 @@ class EditProfileActivity : AppCompatActivity() {
         profileId = existing?.id
         fingerprint = existing?.fingerprint ?: FingerprintGenerator.generate()
 
-        editName.setText(existing?.name ?: "")
+        // Nombre sugerido: País - Estado/Provincia acorde a la huella generada.
+        // Si el usuario no quiere poner nombre, se usa la sugerencia tal cual.
+        suggestedName = if (existing == null) FingerprintGenerator.nameFor(fingerprint) else ""
+        editName.setText(existing?.name ?: suggestedName)
         editUrl.setText(existing?.startUrl ?: "https://www.whatismyip.com")
         switchWebRtc.isChecked = fingerprint.blockWebRtc
 
         findViewById<Button>(R.id.btnRegen).setOnClickListener {
             fingerprint = FingerprintGenerator.generate(switchWebRtc.isChecked)
+            // Si el usuario no puso nombre propio, seguir la nueva sugerencia.
+            val typed = editName.text?.toString()?.trim().orEmpty()
+            if (typed.isEmpty() || typed == suggestedName) {
+                suggestedName = FingerprintGenerator.nameFor(fingerprint)
+                editName.setText(suggestedName)
+            }
             updateSummary()
         }
         findViewById<Button>(R.id.btnSave).setOnClickListener { save() }
@@ -56,11 +66,10 @@ class EditProfileActivity : AppCompatActivity() {
     }
 
     private fun save() {
+        // El nombre ya no es obligatorio: si quedó vacío se usa la sugerencia
+        // (País - Estado/Provincia de la huella generada).
         val name = editName.text?.toString()?.trim().orEmpty()
-        if (name.isEmpty()) {
-            editName.error = getString(R.string.err_name)
-            return
-        }
+            .ifEmpty { suggestedName.ifEmpty { FingerprintGenerator.nameFor(fingerprint) } }
         fingerprint = fingerprint.copy(blockWebRtc = switchWebRtc.isChecked)
 
         val startUrl = editUrl.text?.toString()?.trim().orEmpty()

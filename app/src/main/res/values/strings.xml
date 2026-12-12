@@ -35,4 +35,6 @@
     <string name="back">Back</string>
     <string name="forward">Forward</string>
     <string name="menu">Menu</string>
+    <string name="welcome_msg">Welcome! To use this app with full efficiency, we recommend creating a new profile with the + button and checking the details needed to use an external VPN that matches the generated location correctly.</string>
+    <string name="welcome_ok">Got it</string>
 </resources>

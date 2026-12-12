@@ -35,4 +35,6 @@
     <string name="back">后退</string>
     <string name="forward">前进</string>
     <string name="menu">菜单</string>
+    <string name="welcome_msg">欢迎！为了高效使用本应用，建议使用 + 按钮创建新配置，并查看使用与生成位置正确匹配的外部 VPN 所需的详细信息。</string>
+    <string name="welcome_ok">知道了</string>
 </resources>
