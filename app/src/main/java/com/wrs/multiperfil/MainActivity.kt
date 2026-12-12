@@ -78,7 +78,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.welcome_bg)
             setPadding(pad, pad, pad, (12 * density).toInt())
         }
-        val text = TextView(this).apply {
+        // OJO: la variable se llama tvMsg (no "text") para no taparle el
+        // nombre a la propiedad text dentro del apply.
+        val tvMsg = TextView(this).apply {
             text = getString(R.string.welcome_msg)
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -95,7 +97,7 @@ class MainActivity : AppCompatActivity() {
                 (48 * density).toInt()
             ).apply { topMargin = (16 * density).toInt() }
         }
-        root.addView(text)
+        root.addView(tvMsg)
         root.addView(btnOk)
 
         val dialog = AlertDialog.Builder(this).create().apply {
