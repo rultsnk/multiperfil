@@ -1,0 +1,6 @@
+<resources>
+    <color name="mp_primary">#4F6DF5</color>
+    <color name="mp_on_primary">#FFFFFF</color>
+    <color name="mp_secondary">#7B8CF5</color>
+    <color name="ic_launcher_background">#1E2A78</color>
+</resources>

@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">MultiPerfil</string>
+    <string name="new_profile">Nuevo perfil</string>
+    <string name="empty_list">Sin perfiles todavía.\nCreá uno con el botón +</string>
+    <string name="name">Nombre del perfil</string>
+    <string name="start_url">URL inicial</string>
+    <string name="proxy">Proxy</string>
+    <string name="host">Host del proxy</string>
+    <string name="port">Puerto</string>
+    <string name="user">Usuario (opcional)</string>
+    <string name="pass">Contraseña (opcional)</string>
+    <string name="block_webrtc">Bloquear WebRTC (evita fuga de IP real)</string>
+    <string name="regen_fp">Regenerar huella digital</string>
+    <string name="save_profile">Guardar perfil</string>
+    <string name="edit">Editar</string>
+    <string name="delete">Eliminar</string>
+    <string name="delete_confirm">¿Eliminar este perfil? Sus sesiones guardadas se borrarán cuando el slot se reutilice.</string>
+    <string name="no_free_slots">Alcanzaste el máximo de 6 perfiles abiertos a la vez. Cerrá alguno primero.</string>
+    <string name="already_open">Ese perfil ya está abierto.</string>
+    <string name="proxy_unsupported">Este WebView no soporta proxy por perfil; se navegará sin proxy.</string>
+    <string name="proxy_error">No se pudo iniciar el puente del proxy. Se navegará sin proxy.</string>
+    <string name="reload">Recargar</string>
+    <string name="wipe_data">Limpiar datos del perfil</string>
+    <string name="close_profile">Cerrar perfil</string>
+    <string name="url_hint">Ingresá una URL</string>
+    <string name="err_name">Poné un nombre al perfil</string>
+    <string name="err_proxy">Proxy incompleto: revisá host y puerto</string>
+</resources>
