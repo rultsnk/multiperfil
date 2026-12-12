@@ -37,4 +37,6 @@
     <string name="menu">Menu</string>
     <string name="welcome_msg">Welcome! To use this app with full efficiency, we recommend creating a new profile with the + button and checking the details needed to use an external VPN that matches the generated location correctly.</string>
     <string name="welcome_ok">Got it</string>
+    <string name="thanks">Thanks 🎁</string>
+    <string name="no_browser">No browser found to open the link</string>
 </resources>

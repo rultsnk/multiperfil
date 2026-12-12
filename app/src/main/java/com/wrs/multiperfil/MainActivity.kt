@@ -3,6 +3,7 @@ package com.wrs.multiperfil
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -54,7 +55,26 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { openEditor(null) }
 
+        // Botón rojo "Gracias 🎁": apoya a los creadores, abre el navegador externo.
+        findViewById<View>(R.id.btnThanks).setOnClickListener { openThanksLink() }
+
         showWelcomeIfNeeded()
+    }
+
+    /**
+     * Abre el enlace de apoyo en el navegador EXTERNO del dispositivo
+     * (nunca dentro de un WebView de la app).
+     */
+    private fun openThanksLink() {
+        try {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://asiafilm.org/4/2c04224e78503d7950f73edaf25e1867")
+            )
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onResume() {

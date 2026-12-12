@@ -37,4 +37,6 @@
     <string name="menu">Menú</string>
     <string name="welcome_msg">Bienvenido, para usar esta aplicación con total eficiencia, se recomienda realizar una generación nueva con el botón +, y ver los detalles necesarios para utilizar un VPN externo que coincida correctamente con la ubicación generada</string>
     <string name="welcome_ok">Entendido</string>
+    <string name="thanks">Gracias 🎁</string>
+    <string name="no_browser">No se encontró un navegador para abrir el enlace</string>
 </resources>
