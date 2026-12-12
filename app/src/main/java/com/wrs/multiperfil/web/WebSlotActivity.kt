@@ -35,6 +35,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -65,7 +66,10 @@ import java.util.concurrent.Executor
  * comparten esa identidad (mismas cookies y misma huella).
  *
  * Barras:
- * - Arriba: link + X (cerrar pestaña actual) + flechita de descargas + tacho rojo (borrar perfil).
+ * - Arriba (fila 1, como Chrome): atrás + adelante + menú de 3 puntitos
+ *   (cerrar pestaña, descargas, recargar). El puntito se pinta verde/azul
+ *   según el estado de las descargas.
+ * - Arriba (fila 2): link + tacho rojo (borrar perfil).
  * - Abajo: pestañas del grupo (tocar para cambiar) + botón "+" (pestaña nueva).
  */
 abstract class WebSlotActivity : AppCompatActivity() {
@@ -77,7 +81,9 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var tabContainer: FrameLayout
     private lateinit var tabBar: LinearLayout
-    private lateinit var btnDownload: ImageButton
+    private lateinit var btnBack: ImageButton
+    private lateinit var btnForward: ImageButton
+    private lateinit var btnMenu: ImageButton
     private var bridge: LocalProxyBridge? = null
     private var activeDownloads = 0
     private var downloadsDone = false
@@ -178,21 +184,25 @@ abstract class WebSlotActivity : AppCompatActivity() {
         progressBar = findViewById(R.id.progress)
         tabContainer = findViewById(R.id.tabContainer)
         tabBar = findViewById(R.id.tabBar)
-        btnDownload = findViewById(R.id.btnDownload)
+        btnBack = findViewById(R.id.btnBack)
+        btnForward = findViewById(R.id.btnForward)
+        btnMenu = findViewById(R.id.btnMenu)
 
-        // X: cerrar la pestaña actual
-        findViewById<ImageButton>(R.id.btnCloseTab).setOnClickListener { closeActiveTab() }
+        // Fila de arriba (como Chrome): atrás y adelante del historial
+        btnBack.setOnClickListener { activeWebView()?.goBack() }
+        btnForward.setOnClickListener { activeWebView()?.goForward() }
+        updateNavButtons()
+
+        // Menú de 3 puntitos: cerrar pestaña, descargas y recargar.
+        // El puntito hace de indicador: gris = nada, verde = descargando, azul = lista.
+        btnMenu.setOnClickListener { showMenu() }
+        updateDownloadIcon()
 
         // Tacho rojo: borrar el perfil con todos sus datos
         findViewById<ImageButton>(R.id.btnDelete).apply {
             imageTintList = ColorStateList.valueOf(Color.parseColor("#F44336"))
             setOnClickListener { confirmDeleteProfile() }
         }
-
-        // Flechita de descargas: gris = nada, verde = descargando, azul = lista.
-        // Al tocarla abre la app Mis Archivos del sistema.
-        btnDownload.setOnClickListener { openFilesApp() }
-        updateDownloadIcon()
 
         // +: abrir una pestaña nueva del grupo
         findViewById<ImageButton>(R.id.btnNewTab).apply {
@@ -246,6 +256,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
         tabContainer.addView(tabs[index].webView)
         urlInput.setText(tabs[index].webView.url ?: "")
         rebuildTabBar()
+        updateNavButtons()
     }
 
     /** Cierra la pestaña actual. Si era la última, abre una nueva (el perfil sigue vivo). */
@@ -258,6 +269,32 @@ abstract class WebSlotActivity : AppCompatActivity() {
         } else {
             switchTab(minOf(activeTab, tabs.size - 1))
         }
+    }
+
+    /** Menú de 3 puntitos: cerrar pestaña, descargas (Mis Archivos) y recargar. */
+    private fun showMenu() {
+        val popup = PopupMenu(this, btnMenu)
+        popup.menu.add(0, 1, 0, getString(R.string.close_tab))
+        popup.menu.add(0, 2, 1, getString(R.string.open_downloads))
+        popup.menu.add(0, 3, 2, getString(R.string.reload))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> { closeActiveTab(); true }
+                2 -> { openFilesApp(); true }
+                3 -> { activeWebView()?.reload(); true }
+                else -> false
+            }
+        }
+        popup.show()
+    }
+
+    /** Prende/apaga los botones de atrás y adelante según el historial de la pestaña activa. */
+    private fun updateNavButtons() {
+        val wv = activeWebView()
+        btnBack.isEnabled = wv?.canGoBack() == true
+        btnForward.isEnabled = wv?.canGoForward() == true
+        btnBack.alpha = if (btnBack.isEnabled) 1f else 0.35f
+        btnForward.alpha = if (btnForward.isEnabled) 1f else 0.35f
     }
 
     /** Botones de pestañas: grandes, con el título de la página. Sin X: se cierran desde arriba. */
@@ -337,6 +374,15 @@ abstract class WebSlotActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 injectSpoof(view)
+                if (view === activeWebView()) updateNavButtons()
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (view === activeWebView()) {
+                    urlInput.setText(url)
+                    updateNavButtons()
+                }
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
@@ -653,7 +699,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
             downloadsDone -> Color.parseColor("#2196F3")          // descarga lista
             else -> Color.parseColor("#9E9E9E")                   // inactivo
         }
-        btnDownload.imageTintList = ColorStateList.valueOf(color)
+        btnMenu.imageTintList = ColorStateList.valueOf(color)
     }
 
     /** Borra los archivos del directorio de datos de WebView de este slot. */
