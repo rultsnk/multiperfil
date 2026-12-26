@@ -39,4 +39,6 @@
     <string name="welcome_ok">Entendido</string>
     <string name="thanks">Obrigado 🎁</string>
     <string name="no_browser">Nenhum navegador encontrado para abrir o link</string>
+    <string name="history">Histórico</string>
+    <string name="history_empty">Esta aba ainda não tem histórico</string>
 </resources>
