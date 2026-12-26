@@ -69,8 +69,8 @@ import java.util.concurrent.Executor
  *
  * Barras:
  * - Arriba: link (píldora) + tacho rojo (borrar perfil) + menú ⋮ con
- *   atrás, adelante, cerrar pestaña, descargas y recargar. El ⋮ se pinta
- *   verde/azul según el estado de las descargas.
+ *   atrás, adelante, cerrar pestaña, descargas, recargar e historial.
+ *   El ⋮ se pinta verde/azul según el estado de las descargas.
  * - Abajo: pestañas del grupo (tocar para cambiar) + botón "+" (pestaña nueva).
  * - Las pestañas NUNCA se recargan al cambiar: todas viven en el contenedor
  *   y solo se muestra la activa; las demás siguen corriendo (sesiones y
@@ -181,8 +181,9 @@ abstract class WebSlotActivity : AppCompatActivity() {
         tabBar = findViewById(R.id.tabBar)
         btnMenu = findViewById(R.id.btnMenu)
 
-        // Menú de 3 puntitos: atrás, adelante, cerrar pestaña, descargas y recargar.
-        // El puntito hace de indicador: gris = nada, verde = descargando, azul = lista.
+        // Menú de 3 puntitos: atrás, adelante, cerrar pestaña, descargas,
+        // recargar e historial. El puntito hace de indicador: gris = nada,
+        // verde = descargando, azul = lista.
         btnMenu.setOnClickListener { showMenu() }
         updateDownloadIcon()
 
@@ -269,7 +270,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
 
     /**
      * Menú de 3 puntitos: atrás, adelante (según el historial de la pestaña
-     * activa), cerrar pestaña, descargas (Mis Archivos) y recargar.
+     * activa), cerrar pestaña, descargas (Mis Archivos), recargar e historial.
      */
     private fun showMenu() {
         val popup = PopupMenu(this, btnMenu)
@@ -283,6 +284,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
             .setIcon(R.drawable.ic_download)
         popup.menu.add(0, 3, 4, getString(R.string.reload))
             .setIcon(R.drawable.ic_refresh)
+        popup.menu.add(0, 6, 5, getString(R.string.history))
 
         // Sin historial para atrás/adelante: opciones atenuadas.
         val wv = activeWebView()
@@ -309,10 +311,41 @@ abstract class WebSlotActivity : AppCompatActivity() {
                 1 -> { closeActiveTab(); true }
                 2 -> { openFilesApp(); true }
                 3 -> { activeWebView()?.reload(); true }
+                6 -> { showHistory(); true }
                 else -> false
             }
         }
         popup.show()
+    }
+
+    /**
+     * Historial del perfil: páginas visitadas por la pestaña activa, en orden.
+     * Tocar una entrada vuelve a ella; el WebView conserva el estado de la página.
+     */
+    private fun showHistory() {
+        val wv = activeWebView()
+        val list = wv?.copyBackForwardList()
+        val entries = ArrayList<Pair<Int, String>>()   // índice interno -> etiqueta
+        if (list != null) {
+            for (i in 0 until list.size) {
+                val item = list.getItemAtIndex(i)
+                val title = item.title?.takeIf { it.isNotBlank() } ?: item.url
+                entries.add(i to (title + "\n" + item.url))
+            }
+        }
+        if (entries.isEmpty()) {
+            Toast.makeText(this, R.string.history_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val current = list?.currentIndex ?: 0
+        val labels = entries.map { it.second }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.history))
+            .setItems(labels) { _, which ->
+                wv.goBackOrForward(entries[which].first - current)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** Botones de pestañas: grandes, con el título de la página. Sin X: se cierran desde arriba. */
