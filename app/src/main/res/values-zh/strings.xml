@@ -39,4 +39,6 @@
     <string name="welcome_ok">知道了</string>
     <string name="thanks">谢谢 🎁</string>
     <string name="no_browser">未找到可打开链接的浏览器</string>
+    <string name="history">历史记录</string>
+    <string name="history_empty">此标签页暂无历史记录</string>
 </resources>
