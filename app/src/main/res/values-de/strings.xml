@@ -39,4 +39,6 @@
     <string name="welcome_ok">Verstanden</string>
     <string name="thanks">Danke 🎁</string>
     <string name="no_browser">Kein Browser zum Öffnen des Links gefunden</string>
+    <string name="history">Verlauf</string>
+    <string name="history_empty">Dieser Tab hat noch keinen Verlauf</string>
 </resources>
