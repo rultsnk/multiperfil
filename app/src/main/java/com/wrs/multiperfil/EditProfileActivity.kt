@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
+import java.util.TimeZone
 
 class EditProfileActivity : AppCompatActivity() {
 
@@ -58,7 +59,7 @@ class EditProfileActivity : AppCompatActivity() {
         updateSummary()
     }
 
-    /** Huella nueva con los valores REALES del dispositivo (UA, pantalla, núcleos, RAM). */
+    /** Huella nueva: celular real de la base de datos + valores REALES del dispositivo. */
     private fun newFingerprint(): Fingerprint {
         val dm = resources.displayMetrics
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -75,11 +76,26 @@ class EditProfileActivity : AppCompatActivity() {
         )
     }
 
+    /** UTC (con horario de verano si corresponde) de la zona horaria del perfil. */
+    private fun utcLabel(timezone: String): String {
+        val offMin = TimeZone.getTimeZone(timezone)
+            .getOffset(System.currentTimeMillis()) / 60000
+        val ao = Math.abs(offMin)
+        val hh = (ao / 60).toString().padStart(2, '0')
+        val mm = (ao % 60).toString().padStart(2, '0')
+        return "UTC" + (if (offMin >= 0) "+" else "-") + hh + ":" + mm
+    }
+
     private fun updateSummary() {
         val fp = fingerprint
-        txtFp.text = "UA: ${fp.userAgent}\n" +
+        val device = listOfNotNull(fp.deviceBrand, fp.deviceModel)
+            .joinToString(" ").ifEmpty { "Celular del dispositivo real" }
+        val state = fp.state?.let { "Estado/Provincia: $it\n" } ?: ""
+        txtFp.text = "Equipo: $device\n" +
+            "UA: ${fp.userAgent}\n" +
             "Pantalla: ${fp.screenW}x${fp.screenH} @${fp.dpr}x\n" +
-            "Zona horaria: ${fp.timezone}\n" +
+            "Zona horaria: ${fp.timezone} (${utcLabel(fp.timezone)})\n" +
+            state +
             "Idioma: ${fp.locale}\n" +
             "GPU: ${fp.webglVendor} ${fp.webglRenderer}\n" +
             "Núcleos: ${fp.hardwareConcurrency} · RAM: ${fp.deviceMemory} GB"
