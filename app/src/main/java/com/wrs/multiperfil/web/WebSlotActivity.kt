@@ -333,11 +333,11 @@ abstract class WebSlotActivity : AppCompatActivity() {
                 entries.add(i to (title + "\n" + item.url))
             }
         }
-        if (entries.isEmpty()) {
+        if (wv == null || list == null || entries.isEmpty()) {
             Toast.makeText(this, R.string.history_empty, Toast.LENGTH_SHORT).show()
             return
         }
-        val current = list?.currentIndex ?: 0
+        val current = list.currentIndex
         val labels = entries.map { it.second }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.history))
