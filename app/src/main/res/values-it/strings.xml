@@ -39,4 +39,6 @@
     <string name="welcome_ok">Capito</string>
     <string name="thanks">Grazie 🎁</string>
     <string name="no_browser">Nessun browser trovato per aprire il link</string>
+    <string name="history">Cronologia</string>
+    <string name="history_empty">Questa scheda non ha ancora cronologia</string>
 </resources>
