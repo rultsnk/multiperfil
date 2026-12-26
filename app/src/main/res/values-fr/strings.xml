@@ -39,4 +39,6 @@
     <string name="welcome_ok">Compris</string>
     <string name="thanks">Merci 🎁</string>
     <string name="no_browser">Aucun navigateur trouvé pour ouvrir le lien</string>
+    <string name="history">Historique</string>
+    <string name="history_empty">Cet onglet n\'a pas encore d\'historique</string>
 </resources>
