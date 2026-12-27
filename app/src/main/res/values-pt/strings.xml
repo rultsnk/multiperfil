@@ -41,4 +41,7 @@
     <string name="no_browser">Nenhum navegador encontrado para abrir o link</string>
     <string name="history">Histórico</string>
     <string name="history_empty">Esta aba ainda não tem histórico</string>
+    <string name="choose_country">Escolha um país</string>
+    <string name="random_country">País aleatório</string>
+    <string name="search_country">Buscar país…</string>
 </resources>

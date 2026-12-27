@@ -41,4 +41,7 @@
     <string name="no_browser">Не найден браузер для открытия ссылки</string>
     <string name="history">История</string>
     <string name="history_empty">В этой вкладке пока нет истории</string>
+    <string name="choose_country">Выберите страну</string>
+    <string name="random_country">Случайная страна</string>
+    <string name="search_country">Поиск страны…</string>
 </resources>

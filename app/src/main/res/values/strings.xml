@@ -41,4 +41,7 @@
     <string name="no_browser">No browser found to open the link</string>
     <string name="history">History</string>
     <string name="history_empty">No history in this tab yet</string>
+    <string name="choose_country">Choose a country</string>
+    <string name="random_country">Random country</string>
+    <string name="search_country">Search country…</string>
 </resources>

@@ -30,7 +30,9 @@ data class Fingerprint(
     // Datos del celular elegido y del estado/provincia (perfiles nuevos).
     val deviceBrand: String? = null,
     val deviceModel: String? = null,
-    val state: String? = null
+    val state: String? = null,
+    // País elegido al crear el perfil (perfiles viejos: null).
+    val country: String? = null
 )
 
 /** Proxy del perfil: "http" o "socks5", con autenticación opcional. */

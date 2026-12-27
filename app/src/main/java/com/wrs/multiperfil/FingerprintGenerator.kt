@@ -15,8 +15,20 @@ import kotlin.random.Random
  */
 object FingerprintGenerator {
 
-    /** Estado/provincia del perfil con su zona horaria (IANA) correspondiente. */
-    data class Estado(val nombre: String, val tz: String)
+    /**
+     * Estado/provincia del perfil con su zona horaria (IANA) correspondiente.
+     * [locale]/[langs] opcionales: para regiones con idioma propio dentro del
+     * país (ej. Quebec usa francés aunque Canadá sea mayormente inglés).
+     */
+    data class Estado(
+        val nombre: String,
+        val tz: String,
+        val locale: String? = null,
+        val langs: List<String>? = null
+    )
+
+    /** País disponible para elegir al crear un perfil (para el selector). */
+    data class Pais(val nombre: String, val iso: String, val bandera: String)
 
     /** País coherente: locale + idiomas + estados/provincias con su UTC. */
     private data class Persona(
@@ -30,7 +42,7 @@ object FingerprintGenerator {
         // ─────────────────── América del Norte ───────────────────
         Persona("Canadá", "en-CA", listOf("en-CA", "en", "fr"), listOf(
             Estado("Ontario", "America/Toronto"),
-            Estado("Quebec", "America/Toronto"),
+            Estado("Quebec", "America/Toronto", "fr-CA", listOf("fr-CA", "fr", "en")),
             Estado("Columbia Británica", "America/Vancouver"),
             Estado("Alberta", "America/Edmonton"),
             Estado("Manitoba", "America/Winnipeg"),
@@ -403,6 +415,8 @@ object FingerprintGenerator {
      * @param dpr densidad real de pantalla.
      * @param realCores núcleos reales del dispositivo.
      * @param realRamBytes RAM total real del dispositivo.
+     * @param country país elegido en el selector (nombre de la lista). Si es
+     *        null o no existe, se elige un país al azar como antes.
      */
     fun generate(
         blockWebRtc: Boolean,
@@ -411,10 +425,11 @@ object FingerprintGenerator {
         screenH: Int,
         dpr: Double,
         realCores: Int,
-        realRamBytes: Long
+        realRamBytes: Long,
+        country: String? = null
     ): Fingerprint {
         val rnd = Random(System.nanoTime())
-        val persona = personas.random(rnd)
+        val persona = personas.firstOrNull { it.country == country } ?: personas.random(rnd)
         val estado = persona.states.random(rnd)
         val phone = phones.random(rnd)
         val androidVer = phone.android.random(rnd)
@@ -431,8 +446,9 @@ object FingerprintGenerator {
         return Fingerprint(
             userAgent = buildUserAgent(realUserAgent, phone, androidVer),
             platform = "",   // ya no se finge: el valor real es el correcto
-            locale = persona.locale,
-            languages = persona.langs,
+            // Idioma SIEMPRE del país elegido (o de su región si tiene propio).
+            locale = estado.locale ?: persona.locale,
+            languages = estado.langs ?: persona.langs,
             screenW = screenW,
             screenH = screenH,
             dpr = dpr,
@@ -446,7 +462,8 @@ object FingerprintGenerator {
             blockWebRtc = blockWebRtc,
             deviceBrand = phone.brand,
             deviceModel = phone.name,
-            state = estado.nombre
+            state = estado.nombre,
+            country = persona.country
         )
     }
 
@@ -481,14 +498,45 @@ object FingerprintGenerator {
         blockWebRtc = true,
         deviceBrand = "Samsung",
         deviceModel = "Galaxy S23",
-        state = "Buenos Aires"
+        state = "Buenos Aires",
+        country = "Argentina"
     )
 
     /** Nombre sugerido del perfil: País - Estado/Provincia acorde a la huella. */
     fun nameFor(fp: Fingerprint): String {
-        val p = personas.firstOrNull { it.locale == fp.locale } ?: personas.first()
+        val p = personaFor(fp)
         val state = p.states.firstOrNull { it.nombre == fp.state }?.nombre
             ?: p.states.random(Random(System.nanoTime())).nombre
         return p.country + " - " + state
     }
+
+    /** País de la huella (perfiles viejos sin país: se deduce por el idioma). */
+    private fun personaFor(fp: Fingerprint): Persona =
+        personas.firstOrNull { it.country == fp.country }
+            ?: personas.firstOrNull { p ->
+                p.locale == fp.locale || p.states.any { it.locale == fp.locale }
+            }
+            ?: personas.first()
+
+    /** Nombre del país de la huella, para mostrarlo en el resumen. */
+    fun countryOf(fp: Fingerprint): String = personaFor(fp).country
+
+    /** Bandera emoji a partir del código ISO de 2 letras (ej. "AR" -> 🇦🇷). */
+    private fun flagOf(iso: String): String {
+        if (iso.length != 2) return ""
+        val base = 0x1F1E6 - 'A'.code
+        return String(Character.toChars(base + iso[0].uppercaseChar().code)) +
+            String(Character.toChars(base + iso[1].uppercaseChar().code))
+    }
+
+    /**
+     * Lista COMPLETA de países de la base de datos (los mismos que usa el
+     * generador), ordenada alfabéticamente, con su bandera.
+     */
+    fun countries(): List<Pais> = personas
+        .map { p ->
+            val iso = p.locale.substringAfter('-', "")
+            Pais(p.country, iso, flagOf(iso))
+        }
+        .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale("es"))) { it.nombre })
 }

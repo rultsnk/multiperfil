@@ -14,6 +14,14 @@ import java.util.TimeZone
 
 class EditProfileActivity : AppCompatActivity() {
 
+    companion object {
+        /** País elegido en el selector del botón "+" (null = aleatorio). */
+        const val EXTRA_COUNTRY = "country"
+    }
+
+    /** País fijo del perfil: "Regenerar huella" se mantiene dentro de él. */
+    private var country: String? = null
+
     private var profileId: String? = null
     private lateinit var fingerprint: Fingerprint
     private var suggestedName = ""
@@ -36,6 +44,12 @@ class EditProfileActivity : AppCompatActivity() {
         val existing = intent.getStringExtra(SlotState.EXTRA_PROFILE_ID)
             ?.let { id -> ProfileStore.load().firstOrNull { it.id == id } }
         profileId = existing?.id
+        country = if (existing != null) {
+            // Perfil ya creado: al regenerar se respeta su país.
+            existing.fingerprint.country ?: FingerprintGenerator.countryOf(existing.fingerprint)
+        } else {
+            intent.getStringExtra(EXTRA_COUNTRY)
+        }
         fingerprint = existing?.fingerprint ?: newFingerprint()
 
         // Nombre sugerido: País - Estado/Provincia acorde a la huella generada.
@@ -72,7 +86,8 @@ class EditProfileActivity : AppCompatActivity() {
             screenH = (dm.heightPixels / dm.density).toInt(),
             dpr = dm.density.toDouble(),
             realCores = Runtime.getRuntime().availableProcessors(),
-            realRamBytes = mi.totalMem
+            realRamBytes = mi.totalMem,
+            country = country
         )
     }
 
@@ -91,7 +106,8 @@ class EditProfileActivity : AppCompatActivity() {
         val device = listOfNotNull(fp.deviceBrand, fp.deviceModel)
             .joinToString(" ").ifEmpty { "Celular del dispositivo real" }
         val state = fp.state?.let { "Estado/Provincia: $it\n" } ?: ""
-        txtFp.text = "Equipo: $device\n" +
+        txtFp.text = "País: ${FingerprintGenerator.countryOf(fp)}\n" +
+            "Equipo: $device\n" +
             "UA: ${fp.userAgent}\n" +
             "Pantalla: ${fp.screenW}x${fp.screenH} @${fp.dpr}x\n" +
             "Zona horaria: ${fp.timezone} (${utcLabel(fp.timezone)})\n" +

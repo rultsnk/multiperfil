@@ -41,4 +41,7 @@
     <string name="no_browser">未找到可打开链接的浏览器</string>
     <string name="history">历史记录</string>
     <string name="history_empty">此标签页暂无历史记录</string>
+    <string name="choose_country">选择国家</string>
+    <string name="random_country">随机国家</string>
+    <string name="search_country">搜索国家…</string>
 </resources>

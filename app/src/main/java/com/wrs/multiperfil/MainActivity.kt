@@ -5,9 +5,16 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -53,7 +60,8 @@ class MainActivity : AppCompatActivity() {
         recycler.layoutManager = LinearLayoutManager(this)
         recycler.adapter = adapter
 
-        findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { openEditor(null) }
+        // Botón "+": primero se elige el país y con él se genera el perfil.
+        findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { showCountryPicker() }
 
         // Botón rojo "Gracias 🎁": apoya a los creadores, abre el navegador externo.
         findViewById<View>(R.id.btnThanks).setOnClickListener { openThanksLink() }
@@ -135,15 +143,123 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
+    /**
+     * Selector de país al crear un perfil: misma estética que el cartel de
+     * bienvenida (borde violeta, interior gris), con buscador y la lista
+     * COMPLETA de países de la base de datos del generador. La primera
+     * opción es "Aleatorio" (comportamiento anterior).
+     */
+    private fun showCountryPicker() {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val all = FingerprintGenerator.countries()
+        val randomLabel = "\uD83C\uDFB2  " + getString(R.string.random_country)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.welcome_bg)
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+        }
+        val tvTitle = TextView(this).apply {
+            text = getString(R.string.choose_country)
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val search = EditText(this).apply {
+            hint = getString(R.string.search_country)
+            setHintTextColor(Color.parseColor("#9E9E9E"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+
+        // Filas visibles: randomRow = "Aleatorio"; el resto son países.
+        val randomRow = FingerprintGenerator.Pais("", "", "")
+        val rows = mutableListOf<FingerprintGenerator.Pais>()
+        val listAdapter = object : ArrayAdapter<FingerprintGenerator.Pais>(
+            this, android.R.layout.simple_list_item_1, rows
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                val item = getItem(position)
+                v.text = if (item == null || item === randomRow) randomLabel else item.bandera + "  " + item.nombre
+                v.setTextColor(Color.WHITE)
+                v.textSize = 16f
+                return v
+            }
+        }
+        fun applyFilter(q: String) {
+            val query = java.text.Normalizer.normalize(q.trim(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "").lowercase()
+            rows.clear()
+            if (query.isEmpty()) rows.add(randomRow)
+            rows.addAll(all.filter {
+                java.text.Normalizer.normalize(it.nombre, java.text.Normalizer.Form.NFD)
+                    .replace(Regex("\\p{M}+"), "").lowercase().contains(query)
+            })
+            listAdapter.notifyDataSetChanged()
+        }
+        applyFilter("")
+
+        val list = ListView(this).apply {
+            adapter = listAdapter
+            divider = ColorDrawable(Color.parseColor("#555555"))
+            dividerHeight = 1
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.5f).toInt()
+            ).apply { topMargin = dp(6) }
+        }
+        val btnCancel = Button(this).apply {
+            text = getString(android.R.string.cancel)
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            textSize = 15f
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { topMargin = dp(6) }
+        }
+        root.addView(tvTitle)
+        root.addView(search)
+        root.addView(list)
+        root.addView(btnCancel)
+
+        val dialog = AlertDialog.Builder(this).create().apply { setView(root) }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { applyFilter(s?.toString().orEmpty()) }
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val chosen = rows.getOrNull(position)?.takeIf { it !== randomRow }
+            dialog.dismiss()
+            openEditor(null, chosen?.nombre)
+        }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val maxW = (resources.displayMetrics.widthPixels * 0.86f).toInt()
+        dialog.window?.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT)
+    }
+
     private fun refresh() {
         val profiles = ProfileStore.load()
         adapter.update(profiles)
         findViewById<TextView>(R.id.empty).isVisible = profiles.isEmpty()
     }
 
-    private fun openEditor(profileId: String?) {
+    private fun openEditor(profileId: String?, country: String? = null) {
         val intent = Intent(this, EditProfileActivity::class.java)
         if (profileId != null) intent.putExtra(SlotState.EXTRA_PROFILE_ID, profileId)
+        if (country != null) intent.putExtra(EditProfileActivity.EXTRA_COUNTRY, country)
         startActivity(intent)
     }
 
