@@ -35,8 +35,6 @@
     <string name="back">后退</string>
     <string name="forward">前进</string>
     <string name="menu">菜单</string>
-    <string name="welcome_msg">欢迎！为了高效使用本应用，建议使用 + 按钮创建新配置，并查看使用与生成位置正确匹配的外部 VPN 所需的详细信息。</string>
-    <string name="welcome_ok">知道了</string>
     <string name="thanks">谢谢 🎁</string>
     <string name="no_browser">未找到可打开链接的浏览器</string>
     <string name="history">历史记录</string>
@@ -44,4 +42,18 @@
     <string name="choose_country">选择国家</string>
     <string name="random_country">随机国家</string>
     <string name="search_country">搜索国家…</string>
+    <string name="notes_title">通用笔记</string>
+    <string name="notes_hint">在此书写、粘贴或编辑笔记…</string>
+    <string name="notes_minimize">最小化</string>
+    <string name="cache_reminder_msg">请务必清除缓存，并查看以下列表确认您是否有访问权限，然后返回并选择</string>
+    <string name="go_to_settings">前往设置⚙️</string>
+    <string name="close">关闭</string>
+    <string name="app_not_installed">此应用未安装</string>
+    <string name="home_step1">1. 复制用户名或所需数据</string>
+    <string name="home_open_proton">前往 Proton</string>
+    <string name="home_step2">2. 前往 Gmail 进行验证</string>
+    <string name="home_open_gmail">打开 GMAIL</string>
+    <string name="home_start">开始</string>
+    <string name="proton_not_installed">Proton Mail 应用未安装</string>
+    <string name="gmail_not_installed">Gmail 应用未安装</string>
 </resources>

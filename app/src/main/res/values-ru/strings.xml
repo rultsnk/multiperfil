@@ -35,8 +35,6 @@
     <string name="back">Назад</string>
     <string name="forward">Вперёд</string>
     <string name="menu">Меню</string>
-    <string name="welcome_msg">Добро пожаловать! Для максимально эффективной работы приложения рекомендуется создать новый профиль кнопкой + и проверить детали, необходимые для использования внешнего VPN, который правильно совпадает с сгенерированным местоположением.</string>
-    <string name="welcome_ok">Понятно</string>
     <string name="thanks">Спасибо 🎁</string>
     <string name="no_browser">Не найден браузер для открытия ссылки</string>
     <string name="history">История</string>
@@ -44,4 +42,18 @@
     <string name="choose_country">Выберите страну</string>
     <string name="random_country">Случайная страна</string>
     <string name="search_country">Поиск страны…</string>
+    <string name="notes_title">Общие заметки</string>
+    <string name="notes_hint">Пишите, вставляйте или редактируйте заметки здесь…</string>
+    <string name="notes_minimize">Свернуть</string>
+    <string name="cache_reminder_msg">Обязательно очистите кэш и проверьте следующий список, чтобы убедиться, что у вас есть доступ, затем вернитесь и выберите</string>
+    <string name="go_to_settings">Перейти в настройки⚙️</string>
+    <string name="close">Закрыть</string>
+    <string name="app_not_installed">Это приложение не установлено</string>
+    <string name="home_step1">1. Скопируйте имя пользователя или нужные данные</string>
+    <string name="home_open_proton">Открыть Proton</string>
+    <string name="home_step2">2. Перейдите в Gmail для подтверждения</string>
+    <string name="home_open_gmail">Открыть GMAIL</string>
+    <string name="home_start">Начать</string>
+    <string name="proton_not_installed">Приложение Proton Mail не установлено</string>
+    <string name="gmail_not_installed">Приложение Gmail не установлено</string>
 </resources>

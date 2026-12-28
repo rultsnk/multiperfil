@@ -49,6 +49,7 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.wrs.multiperfil.FloatingNotes
 import com.wrs.multiperfil.Profile
 import com.wrs.multiperfil.ProfileStore
 import com.wrs.multiperfil.R
@@ -90,6 +91,15 @@ abstract class WebSlotActivity : AppCompatActivity() {
     private var activeDownloads = 0
     private var downloadsDone = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    // HOME nueva (pasos previos) + block de notas general
+    private lateinit var homeScreen: View
+    private lateinit var notes: FloatingNotes
+    private var protonDone = false
+    private var gmailDone = false
+    private var homeDismissed = false
+    private var proxyReady = false
+    private var pendingStart = false
 
     // Puente blob: existe SOLO mientras dura una descarga blob.
     // Si el WebView no acepta la interfaz en la página actual, se vuelve
@@ -180,6 +190,14 @@ abstract class WebSlotActivity : AppCompatActivity() {
         tabContainer = findViewById(R.id.tabContainer)
         tabBar = findViewById(R.id.tabBar)
         btnMenu = findViewById(R.id.btnMenu)
+        homeScreen = findViewById(R.id.homeScreen)
+
+        // Estado de los pasos: se reinicia con cada perfil nuevo que se abre
+        // (solo se conserva si Android recrea esta misma pantalla).
+        protonDone = savedInstanceState?.getBoolean(KEY_PROTON) ?: false
+        gmailDone = savedInstanceState?.getBoolean(KEY_GMAIL) ?: false
+        homeDismissed = savedInstanceState?.getBoolean(KEY_HOME_DONE) ?: false
+        setupHome()
 
         // Menú de 3 puntitos: atrás, adelante, cerrar pestaña, descargas,
         // recargar e historial. El puntito hace de indicador: gris = nada,
@@ -196,7 +214,9 @@ abstract class WebSlotActivity : AppCompatActivity() {
         // +: abrir una pestaña nueva del grupo
         findViewById<ImageButton>(R.id.btnNewTab).apply {
             imageTintList = ColorStateList.valueOf(Color.parseColor("#4F6DF5"))
-            setOnClickListener { newTab(homeUrl()) }
+            setOnClickListener {
+                if (tabs.isEmpty()) startBrowsing(homeUrl()) else newTab(homeUrl())
+            }
         }
 
         urlInput.setOnEditorActionListener { _, actionId, _ ->
@@ -219,12 +239,126 @@ abstract class WebSlotActivity : AppCompatActivity() {
             }
         })
 
+        // Ya NO se abre la URL directo: primero se muestra la HOME con los
+        // pasos. La URL por defecto se abre al tocar "Comenzar".
         applyProxy {
-            newTab(homeUrl())
+            proxyReady = true
+            if (homeDismissed || pendingStart) {
+                pendingStart = false
+                startBrowsing(homeUrl())
+            }
+        }
+
+        // Block de notas general flotante 🗒️ (misma nota en todos los perfiles)
+        notes = FloatingNotes.attach(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::notes.isInitialized) notes.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::notes.isInitialized) notes.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PROTON, protonDone)
+        outState.putBoolean(KEY_GMAIL, gmailDone)
+        outState.putBoolean(KEY_HOME_DONE, homeDismissed)
+    }
+
+    // ---------------------------------------------------------------- HOME
+
+    private fun setupHome() {
+        findViewById<android.widget.TextView>(R.id.homeUrl).text = homeUrl()
+        homeScreen.isVisible = !homeDismissed
+
+        val botonAbrirProton = findViewById<Button>(R.id.btnAbrirProton)
+        val btnAbrirGmail = findViewById<Button>(R.id.btnAbrirGmail)
+        val btnComenzar = findViewById<Button>(R.id.btnComenzar)
+        paintStep(botonAbrirProton, protonDone)
+        paintStep(btnAbrirGmail, gmailDone)
+        btnComenzar.background = pill(Color.WHITE, Color.parseColor("#FDE68A"))
+
+        // 1. Abrir la app Proton Mail ya instalada
+        botonAbrirProton.setOnClickListener {
+            val protonPackage = "ch.protonmail.android"
+            val launchIntent = packageManager.getLaunchIntentForPackage(protonPackage)
+
+            if (launchIntent != null) {
+                protonDone = true
+                paintStep(botonAbrirProton, true)
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launchIntent)
+            } else {
+                Toast.makeText(this, R.string.proton_not_installed, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // 2. Abrir Gmail para la verificación
+        btnAbrirGmail.setOnClickListener {
+            val gmailPackage = "com.google.android.gm"
+            val launchIntent = packageManager.getLaunchIntentForPackage(gmailPackage)
+
+            if (launchIntent != null) {
+                gmailDone = true
+                paintStep(btnAbrirGmail, true)
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launchIntent)
+            } else {
+                Toast.makeText(this, R.string.gmail_not_installed, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Comenzar: abre la pestaña con la URL por defecto del perfil.
+        // Los pasos 1 y 2 son opcionales.
+        btnComenzar.setOnClickListener { startBrowsing(homeUrl()) }
+    }
+
+    /** Botón de paso: blanco translúcido al inicio, verde cuando ya se tocó. */
+    private fun paintStep(btn: Button, done: Boolean) {
+        if (done) {
+            btn.background = pill(Color.parseColor("#22C55E"), Color.WHITE)
+            btn.setTextColor(Color.WHITE)
+            val base = btn.text.toString().removePrefix("\u2713 ")
+            btn.text = "\u2713 " + base
+        } else {
+            btn.background = pill(Color.parseColor("#33FFFFFF"), Color.WHITE)
+            btn.setTextColor(Color.WHITE)
         }
     }
 
+    private fun pill(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
+        cornerRadius = 100 * resources.displayMetrics.density
+        setColor(fill)
+        setStroke((2 * resources.displayMetrics.density).toInt(), stroke)
+    }
+
+    /** Oculta la HOME y abre la primera pestaña (espera al proxy si hace falta). */
+    private fun startBrowsing(url: String) {
+        homeDismissed = true
+        homeScreen.isVisible = false
+        if (!proxyReady) {
+            pendingStart = true
+            pendingUrl = url
+            return
+        }
+        if (tabs.isEmpty()) newTab(pendingUrl ?: url) else activeWebView()?.loadUrl(url)
+        pendingUrl = null
+    }
+
+    private var pendingUrl: String? = null
+
     // ---------------------------------------------------------------- pestañas
+
+    companion object {
+        private const val KEY_PROTON = "home_proton"
+        private const val KEY_GMAIL = "home_gmail"
+        private const val KEY_HOME_DONE = "home_done"
+    }
 
     private fun homeUrl(): String =
         profile.startUrl.ifEmpty { "https://www.whatismyip.com" }
@@ -733,7 +867,7 @@ abstract class WebSlotActivity : AppCompatActivity() {
         } else {
             "https://yandex.com/search/?text=" + URLEncoder.encode(text, "UTF-8")
         }
-        activeWebView()?.loadUrl(target)
+        if (tabs.isEmpty()) startBrowsing(target) else activeWebView()?.loadUrl(target)
         val imm = getSystemService(InputMethodManager::class.java)
         imm.hideSoftInputFromWindow(urlInput.windowToken, 0)
     }

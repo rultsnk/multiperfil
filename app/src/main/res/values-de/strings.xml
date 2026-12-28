@@ -35,8 +35,6 @@
     <string name="back">Zurück</string>
     <string name="forward">Vor</string>
     <string name="menu">Menü</string>
-    <string name="welcome_msg">Willkommen! Um diese App mit voller Effizienz zu nutzen, empfiehlt es sich, mit dem + Button ein neues Profil zu erstellen und die nötigen Details zu prüfen, um ein externes VPN zu verwenden, das korrekt zum generierten Standort passt.</string>
-    <string name="welcome_ok">Verstanden</string>
     <string name="thanks">Danke 🎁</string>
     <string name="no_browser">Kein Browser zum Öffnen des Links gefunden</string>
     <string name="history">Verlauf</string>
@@ -44,4 +42,18 @@
     <string name="choose_country">Land auswählen</string>
     <string name="random_country">Zufälliges Land</string>
     <string name="search_country">Land suchen…</string>
+    <string name="notes_title">Allgemeine Notizen</string>
+    <string name="notes_hint">Notizen hier schreiben, einfügen oder bearbeiten…</string>
+    <string name="notes_minimize">Minimieren</string>
+    <string name="cache_reminder_msg">Leere unbedingt den Cache und prüfe die folgende Liste, um zu bestätigen, ob du Zugriff hast, dann komm zurück und wähle aus</string>
+    <string name="go_to_settings">Zu den Einstellungen⚙️</string>
+    <string name="close">Schließen</string>
+    <string name="app_not_installed">Diese App ist nicht installiert</string>
+    <string name="home_step1">1. Kopiere den Benutzernamen oder die nötigen Daten</string>
+    <string name="home_open_proton">Zu Proton</string>
+    <string name="home_step2">2. Zu Gmail für die Verifizierung</string>
+    <string name="home_open_gmail">GMAIL öffnen</string>
+    <string name="home_start">Starten</string>
+    <string name="proton_not_installed">Die App Proton Mail ist nicht installiert</string>
+    <string name="gmail_not_installed">Die Gmail-App ist nicht installiert</string>
 </resources>

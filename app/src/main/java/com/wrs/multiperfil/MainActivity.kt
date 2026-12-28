@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -38,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: ProfileAdapter
     private val openSlots = mutableMapOf<Int, String>()   // slot -> profileId
     private var pendingSlot = -1
+    private lateinit var notes: FloatingNotes
 
     private val launcher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -61,12 +63,19 @@ class MainActivity : AppCompatActivity() {
         recycler.adapter = adapter
 
         // Botón "+": primero se elige el país y con él se genera el perfil.
-        findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { showCountryPicker() }
+        // Antes aparece SIEMPRE el cartel recordatorio (borrar caché de Proton).
+        findViewById<FloatingActionButton>(R.id.fab).setOnClickListener { showCacheReminder() }
 
         // Botón rojo "Gracias 🎁": apoya a los creadores, abre el navegador externo.
         findViewById<View>(R.id.btnThanks).setOnClickListener { openThanksLink() }
 
-        showWelcomeIfNeeded()
+        // Block de notas general flotante 🗒️ (el mismo en toda la app)
+        notes = FloatingNotes.attach(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        notes.onPause()
     }
 
     /**
@@ -88,64 +97,120 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        notes.onResume()
     }
 
     /**
-     * Cartel de bienvenida: solo la PRIMERA vez que se usa la app
-     * (si se borran los datos de la app, vuelve a aparecer).
-     * Bordes violetas, interior gris y botón "Entendido" verde abajo.
+     * Cartel recordatorio del botón "+": aparece SIEMPRE (sin "no volver a
+     * mostrar"), dibujado con Canvas (ColorfulCardLayout). Tiene el botón
+     * "ir a configuración⚙️" (ajustes de Proton para borrar el caché) y "✅"
+     * abajo para cerrarlo; al cerrarlo se muestra la lista de países.
      */
-    private fun showWelcomeIfNeeded() {
-        val prefs = getSharedPreferences("mp_prefs", MODE_PRIVATE)
-        if (prefs.getBoolean("welcomed", false)) return
-
+    private fun showCacheReminder() {
         val density = resources.displayMetrics.density
-        val pad = (18 * density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.welcome_bg)
-            setPadding(pad, pad, pad, (12 * density).toInt())
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = ColorfulCardLayout(this).apply {
+            setPadding(dp(22), dp(24), dp(22), dp(14))
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        // OJO: la variable se llama tvMsg (no "text") para no taparle el
-        // nombre a la propiedad text dentro del apply.
         val tvMsg = TextView(this).apply {
-            text = getString(R.string.welcome_msg)
+            text = getString(R.string.cache_reminder_msg)
             setTextColor(Color.WHITE)
-            textSize = 15f
-            setLineSpacing(0f, 1.15f)
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.2f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setShadowLayer(4f, 0f, 2f, Color.parseColor("#66000000"))
         }
-        val btnOk = Button(this).apply {
-            text = getString(R.string.welcome_ok)
-            setTextColor(Color.WHITE)
+        val botonBorrarCache = Button(this).apply {
+            text = getString(R.string.go_to_settings)
+            setTextColor(Color.parseColor("#6D28D9"))
             isAllCaps = false
             textSize = 16f
-            setBackgroundResource(R.drawable.btn_ok_bg)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.WHITE)
+            }
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (48 * density).toInt()
-            ).apply { topMargin = (16 * density).toInt() }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(50)
+            ).apply { topMargin = dp(20) }
         }
-        root.addView(tvMsg)
-        root.addView(btnOk)
+        val btnOk = Button(this).apply {
+            text = "\u2705"   // ✅
+            textSize = 24f
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#33FFFFFF"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            stateListAnimator = null
+            contentDescription = getString(R.string.close)
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply {
+                topMargin = dp(16)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        card.addView(tvMsg)
+        card.addView(botonBorrarCache)
+        card.addView(btnOk)
 
         val dialog = AlertDialog.Builder(this).create().apply {
-            setView(root)
+            setView(card)
             setCancelable(false)
         }
+
+        botonBorrarCache.setOnClickListener {
+            val protonPackageName = "ch.protonmail.android"
+
+            // Si Proton no está instalado: aviso y no se abre nada.
+            if (!isPackageInstalled(protonPackageName)) {
+                Toast.makeText(this, R.string.app_not_installed, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            try {
+                // Abre la configuración específica de Proton Mail
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", protonPackageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                // Si no se pudo abrir, abre la lista general de aplicaciones
+                Toast.makeText(this, R.string.app_not_installed, Toast.LENGTH_SHORT).show()
+                try {
+                    val fallbackIntent = Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                    startActivity(fallbackIntent)
+                } catch (e2: Exception) {
+                }
+            }
+        }
         btnOk.setOnClickListener {
-            prefs.edit().putBoolean("welcomed", true).apply()
             dialog.dismiss()
+            showCountryPicker()
         }
         dialog.show()
-        // Ancho adaptado a la pantalla, sin tocar los bordes.
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        val maxW = (resources.displayMetrics.widthPixels * 0.86f).toInt()
+        val maxW = (resources.displayMetrics.widthPixels * 0.88f).toInt()
         dialog.window?.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
+    private fun isPackageInstalled(pkg: String): Boolean = try {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(pkg, 0)
+        }
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     /**
-     * Selector de país al crear un perfil: misma estética que el cartel de
-     * bienvenida (borde violeta, interior gris), con buscador y la lista
+     * Selector de país al crear un perfil: borde violeta (borde violeta, interior gris), con buscador y la lista
      * COMPLETA de países de la base de datos del generador. La primera
      * opción es "Aleatorio" (comportamiento anterior).
      */

@@ -35,8 +35,6 @@
     <string name="back">Back</string>
     <string name="forward">Forward</string>
     <string name="menu">Menu</string>
-    <string name="welcome_msg">Welcome! To use this app with full efficiency, we recommend creating a new profile with the + button and checking the details needed to use an external VPN that matches the generated location correctly.</string>
-    <string name="welcome_ok">Got it</string>
     <string name="thanks">Thanks 🎁</string>
     <string name="no_browser">No browser found to open the link</string>
     <string name="history">History</string>
@@ -44,4 +42,18 @@
     <string name="choose_country">Choose a country</string>
     <string name="random_country">Random country</string>
     <string name="search_country">Search country…</string>
+    <string name="notes_title">General notes</string>
+    <string name="notes_hint">Write, paste or edit your notes here…</string>
+    <string name="notes_minimize">Minimize</string>
+    <string name="cache_reminder_msg">Make sure to clear the cache and check the following list to confirm whether you have access, then come back and select</string>
+    <string name="go_to_settings">Go to settings⚙️</string>
+    <string name="close">Close</string>
+    <string name="app_not_installed">This app is not installed</string>
+    <string name="home_step1">1. Copy the username or the data you need</string>
+    <string name="home_open_proton">Go to Proton</string>
+    <string name="home_step2">2. Go to Gmail for verification</string>
+    <string name="home_open_gmail">Open GMAIL</string>
+    <string name="home_start">Start</string>
+    <string name="proton_not_installed">The Proton Mail app is not installed</string>
+    <string name="gmail_not_installed">The Gmail app is not installed</string>
 </resources>

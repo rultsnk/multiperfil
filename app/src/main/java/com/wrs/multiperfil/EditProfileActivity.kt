@@ -30,6 +30,7 @@ class EditProfileActivity : AppCompatActivity() {
     private lateinit var editUrl: TextInputEditText
     private lateinit var switchWebRtc: MaterialSwitch
     private lateinit var txtFp: TextView
+    private lateinit var notes: FloatingNotes
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +72,19 @@ class EditProfileActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSave).setOnClickListener { save() }
         updateSummary()
+
+        // Block de notas general flotante 🗒️
+        notes = FloatingNotes.attach(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notes.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        notes.onPause()
     }
 
     /** Huella nueva: celular real de la base de datos + valores REALES del dispositivo. */
