@@ -68,8 +68,14 @@ jobs:
             echo ""
             echo "Log completo: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo ""
+            echo "## Errores del compilador"
             echo '```'
-            tail -n 200 build.log || true
+            grep -E "^e: |error: |FAILURE" build.log | head -n 120 || true
+            echo '```'
+            echo ""
+            echo "## Contexto"
+            echo '```'
+            grep -B 3 -A 1 "^e: " build.log | head -n 150 || true
             echo '```'
           } > issue_body.md
           gh issue create \
