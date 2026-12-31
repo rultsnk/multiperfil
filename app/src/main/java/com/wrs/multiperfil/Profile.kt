@@ -8,25 +8,26 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
+import java.util.TimeZone
 import java.util.UUID
 
 /** Huella digital simulada del perfil. Persistente: no cambia entre sesiones. */
 data class Fingerprint(
-    val userAgent: String,
-    val platform: String,
-    val locale: String,
-    val languages: List<String>,
-    val screenW: Int,
-    val screenH: Int,
-    val dpr: Double,
-    val timezone: String,
-    val webglVendor: String,
-    val webglRenderer: String,
-    val hardwareConcurrency: Int,
-    val deviceMemory: Int,
-    val maxTouchPoints: Int,
-    val canvasSeed: Int,
-    val blockWebRtc: Boolean,
+    val userAgent: String = "",
+    val platform: String = "",
+    val locale: String = "en-US",
+    val languages: List<String> = listOf("en-US", "en"),
+    val screenW: Int = 393,
+    val screenH: Int = 851,
+    val dpr: Double = 2.75,
+    val timezone: String = "America/Argentina/Buenos_Aires",
+    val webglVendor: String = "GPU real del dispositivo",
+    val webglRenderer: String = "GPU real del dispositivo",
+    val hardwareConcurrency: Int = 8,
+    val deviceMemory: Int = 4,
+    val maxTouchPoints: Int = 5,
+    val canvasSeed: Int = 123456,
+    val blockWebRtc: Boolean = true,
     // Datos del celular elegido y del estado/provincia (perfiles nuevos).
     val deviceBrand: String? = null,
     val deviceModel: String? = null,
@@ -54,6 +55,27 @@ data class Profile(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** ¿La zona horaria existe de verdad en la base de Android? */
+private fun validTimezone(tz: String?): Boolean {
+    if (tz.isNullOrBlank()) return false
+    return try {
+        TimeZone.getAvailableIDs().any { it.equals(tz, ignoreCase = false) }
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** ¿La huella tiene todo lo mínimo como para no romper la app? */
+private fun Fingerprint.isSane(): Boolean =
+    userAgent.isNotBlank() &&
+        locale.isNotBlank() &&
+        languages.isNotEmpty() &&
+        languages.none { it.isBlank() } &&
+        screenW > 0 && screenH > 0 && dpr > 0.0 &&
+        hardwareConcurrency > 0 && deviceMemory > 0 &&
+        maxTouchPoints >= 0 &&
+        validTimezone(timezone)
+
 object ProfileStore {
     private lateinit var file: File
     @Volatile private var appContext: Context? = null
@@ -78,18 +100,50 @@ object ProfileStore {
     fun load(): MutableList<Profile> {
         if (!this::file.isInitialized || !file.exists()) return mutableListOf()
         return try {
-            val arr = JsonParser.parseString(file.readText()).asJsonArray
+            val text = file.readText()
+            if (text.isBlank()) return mutableListOf()
+            val arr = JsonParser.parseString(text).asJsonArray
             arr.mapNotNull { repairProfile(it as? JsonObject) }.toMutableList()
         } catch (e: Exception) {
             mutableListOf()
         }
     }
 
+    /** Escritura atómica: si falla a mitad, el archivo bueno queda intacto. */
     @Synchronized
     fun save(profiles: List<Profile>) {
-        if (this::file.isInitialized) {
-            file.writeText(gson.toJson(profiles))
+        if (!this::file.isInitialized) return
+        try {
+            val json = gson.toJson(profiles)
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(json)
+            if (!tmp.renameTo(file)) {
+                file.writeText(json)
+                tmp.delete()
+            }
+        } catch (e: Exception) {
         }
+    }
+
+    @Synchronized
+    fun findById(id: String?): Profile? {
+        if (id.isNullOrBlank()) return null
+        return load().firstOrNull { it.id == id }
+    }
+
+    /** Inserta o reemplaza por id, sin duplicar. */
+    @Synchronized
+    fun upsert(profile: Profile) {
+        val list = load()
+        val i = list.indexOfFirst { it.id == profile.id }
+        if (i >= 0) list[i] = profile else list.add(profile)
+        save(list)
+    }
+
+    @Synchronized
+    fun delete(id: String) {
+        val list = load()
+        if (list.removeAll { it.id == id }) save(list)
     }
 
     // ------------------------------------------------------------------ reparación
@@ -114,7 +168,7 @@ object ProfileStore {
             } catch (e: Exception) {
                 0
             }
-            if (host == null || port <= 0) null else ProxyConfig(
+            if (host == null || port <= 0 || port > 65535) null else ProxyConfig(
                 type = po.str("type")?.takeIf { it.isNotBlank() } ?: "http",
                 host = host,
                 port = port,
@@ -131,24 +185,33 @@ object ProfileStore {
         return Profile(id, name, notes, startUrl, proxy, fp, createdAt)
     }
 
-    /** Si la huella está incompleta o dañada, se genera una nueva coherente. */
+    /**
+     * Si la huella está incompleta o dañada, se genera una nueva coherente.
+     * Lo que sí sirve de la huella vieja (país, estado, celular, semilla de
+     * canvas y preferencia de WebRTC) se conserva.
+     */
     private fun repairFingerprint(fo: JsonObject?): Fingerprint {
         val fp = fo?.let {
-            try { gson.fromJson(it, Fingerprint::class.java) } catch (e: Exception) { null }
+            try {
+                gson.fromJson(it, Fingerprint::class.java)
+            } catch (e: Exception) {
+                null
+            }
         }
-        val ok = fp != null &&
-            !fp.userAgent.isNullOrBlank() &&
-            !fp.timezone.isNullOrBlank() &&
-            !fp.locale.isNullOrBlank() &&
-            !fp.languages.isNullOrEmpty() &&
-            fp.screenW > 0 && fp.screenH > 0 && fp.dpr > 0.0 &&
-            fp.hardwareConcurrency > 0 && fp.deviceMemory > 0
-        if (fp != null && ok) return fp
-        return regenerateFingerprint()
+        if (fp != null && fp.isSane()) return fp
+        val fresh = regenerateFingerprint(fp?.country)
+        if (fp == null) return fresh
+        return fresh.copy(
+            state = fp.state?.takeIf { it.isNotBlank() } ?: fresh.state,
+            deviceBrand = fp.deviceBrand?.takeIf { it.isNotBlank() } ?: fresh.deviceBrand,
+            deviceModel = fp.deviceModel?.takeIf { it.isNotBlank() } ?: fresh.deviceModel,
+            blockWebRtc = fp.blockWebRtc,
+            canvasSeed = fp.canvasSeed.takeIf { it != 0 } ?: fresh.canvasSeed
+        )
     }
 
     /** Huella nueva con los valores reales del dispositivo actual. */
-    private fun regenerateFingerprint(): Fingerprint {
+    private fun regenerateFingerprint(country: String? = null): Fingerprint {
         val ctx = appContext
         if (ctx != null) {
             val dm = ctx.resources.displayMetrics
@@ -164,14 +227,16 @@ object ProfileStore {
             } catch (e: Exception) {
                 ""
             }
+            val density = dm.density.takeIf { it > 0f } ?: 1f
             return FingerprintGenerator.generate(
                 blockWebRtc = true,
                 realUserAgent = realUa,
-                screenW = (dm.widthPixels / dm.density).toInt(),
-                screenH = (dm.heightPixels / dm.density).toInt(),
-                dpr = dm.density.toDouble(),
-                realCores = Runtime.getRuntime().availableProcessors(),
-                realRamBytes = ram
+                screenW = (dm.widthPixels / density).toInt().coerceAtLeast(1),
+                screenH = (dm.heightPixels / density).toInt().coerceAtLeast(1),
+                dpr = density.toDouble(),
+                realCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+                realRamBytes = ram,
+                country = country
             )
         }
         return FingerprintGenerator.fallback()
@@ -194,6 +259,16 @@ object SlotState {
         slotFile(context, i).takeIf { it.exists() }?.readText()?.trim()
 
     fun writeSlotProfile(context: Context, i: Int, profileId: String) {
-        slotFile(context, i).writeText(profileId)
+        try {
+            slotFile(context, i).writeText(profileId)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun clearSlotProfile(context: Context, i: Int) {
+        try {
+            slotFile(context, i).delete()
+        } catch (e: Exception) {
+        }
     }
 }
