@@ -38,7 +38,10 @@ import java.util.concurrent.Executors
  * su propio directorio de datos de WebView (cookies, storage y caché
  * aislados entre perfiles).
  */
-class WebSlotActivity : AppCompatActivity() {
+open class WebSlotActivity : AppCompatActivity() {
+
+       /** Slot fijo de la subclase (o -1 si viene por extra). */
+       protected open val fixedSlot: Int = -1
 
     companion object {
         const val EXTRA_SLOT = "slot"
@@ -59,7 +62,7 @@ class WebSlotActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ProfileStore.init(this)
 
-        slot = intent.getIntExtra(EXTRA_SLOT, -1)
+        slot = if (fixedSlot >= 0) fixedSlot else intent.getIntExtra(EXTRA_SLOT, -1)
         val profileId = intent.getStringExtra(SlotState.EXTRA_PROFILE_ID)
         val loaded = ProfileStore.findById(profileId)
         if (slot !in 0 until SlotState.NUM_SLOTS || loaded == null) {
