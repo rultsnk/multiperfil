@@ -4,153 +4,285 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Bundle
 import android.webkit.WebSettings
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.textfield.TextInputEditText
-import java.util.TimeZone
+import androidx.core.view.isVisible
 
 class EditProfileActivity : AppCompatActivity() {
 
     companion object {
-        /** País elegido en el selector del botón "+" (null = aleatorio). */
-        const val EXTRA_COUNTRY = "country"
+        const val EXTRA_ID = "profileId"
     }
 
-    /** País fijo del perfil: "Regenerar huella" se mantiene dentro de él. */
-    private var country: String? = null
+    private var existing: Profile? = null
+    private var countries: List<FingerprintGenerator.Pais> = emptyList()
 
-    private var profileId: String? = null
-    private lateinit var fingerprint: Fingerprint
-    private var suggestedName = ""
+    private lateinit var nameEt: EditText
+    private lateinit var notesEt: EditText
+    private lateinit var urlEt: EditText
+    private lateinit var proxyType: Spinner
+    private lateinit var proxyBox: LinearLayout
+    private lateinit var hostEt: EditText
+    private lateinit var portEt: EditText
+    private lateinit var userEt: EditText
+    private lateinit var passEt: EditText
+    private lateinit var countrySp: Spinner
+    private lateinit var stateSp: Spinner
+    private lateinit var deviceTv: TextView
+    private lateinit var webrtc: Switch
 
-    private lateinit var editName: TextInputEditText
-    private lateinit var editUrl: TextInputEditText
-    private lateinit var switchWebRtc: MaterialSwitch
-    private lateinit var txtFp: TextView
-    private lateinit var notes: FloatingNotes
+    /** Huella en edición: se rearma si cambia el país/estado o se regenera. */
+    private var fingerprint: Fingerprint? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ProfileStore.init(this)
         setContentView(R.layout.activity_edit_profile)
 
-        editName = findViewById(R.id.editName)
-        editUrl = findViewById(R.id.editUrl)
-        switchWebRtc = findViewById(R.id.switchWebRtc)
-        txtFp = findViewById(R.id.txtFp)
+        nameEt = findViewById(R.id.name)
+        notesEt = findViewById(R.id.notes)
+        urlEt = findViewById(R.id.startUrl)
+        proxyType = findViewById(R.id.proxyType)
+        proxyBox = findViewById(R.id.proxyFields)
+        hostEt = findViewById(R.id.proxyHost)
+        portEt = findViewById(R.id.proxyPort)
+        userEt = findViewById(R.id.proxyUser)
+        passEt = findViewById(R.id.proxyPass)
+        countrySp = findViewById(R.id.country)
+        stateSp = findViewById(R.id.state)
+        deviceTv = findViewById(R.id.deviceInfo)
+        webrtc = findViewById(R.id.blockWebRtc)
 
-        val existing = intent.getStringExtra(SlotState.EXTRA_PROFILE_ID)
-            ?.let { id -> ProfileStore.load().firstOrNull { it.id == id } }
-        profileId = existing?.id
-        country = if (existing != null) {
-            // Perfil ya creado: al regenerar se respeta su país.
-            existing.fingerprint.country ?: FingerprintGenerator.countryOf(existing.fingerprint)
-        } else {
-            intent.getStringExtra(EXTRA_COUNTRY)
+        countries = FingerprintGenerator.countries()
+        countrySp.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            countries.map { "${it.bandera} ${it.nombre}" }
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+        proxyType.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            listOf("Sin proxy", "HTTP", "SOCKS5")
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+        proxyType.onItemSelectedListener = SimpleSelect { pos ->
+            proxyBox.isVisible = pos > 0
         }
-        fingerprint = existing?.fingerprint ?: newFingerprint()
+        countrySp.onItemSelectedListener = SimpleSelect { pos ->
+            fillStates(countries.getOrNull(pos)?.nombre)
+        }
 
-        // Nombre sugerido: País - Estado/Provincia acorde a la huella generada.
-        // Si el usuario no quiere poner nombre, se usa la sugerencia tal cual.
-        suggestedName = if (existing == null) FingerprintGenerator.nameFor(fingerprint) else ""
-        editName.setText(existing?.name ?: suggestedName)
-        editUrl.setText(existing?.startUrl ?: "https://www.whatismyip.com")
-        switchWebRtc.isChecked = fingerprint.blockWebRtc
-
-        findViewById<Button>(R.id.btnRegen).setOnClickListener {
-            fingerprint = newFingerprint()
-            // Si el usuario no puso nombre propio, seguir la nueva sugerencia.
-            val typed = editName.text?.toString()?.trim().orEmpty()
-            if (typed.isEmpty() || typed == suggestedName) {
-                suggestedName = FingerprintGenerator.nameFor(fingerprint)
-                editName.setText(suggestedName)
+        val id = intent.getStringExtra(EXTRA_ID)
+        val p = ProfileStore.findById(id)
+        if (!id.isNullOrBlank() && p == null) {
+            finish()
+            return
+        }
+        existing = p
+        if (p != null) {
+            title = "Editar perfil"
+            nameEt.setText(p.name)
+            notesEt.setText(p.notes)
+            urlEt.setText(p.startUrl)
+            val fp = p.fingerprint
+            fingerprint = fp
+            webrtc.isChecked = fp.blockWebRtc
+            val country = fp.country?.let { c -> countries.indexOfFirst { it.nombre == c } }
+                ?: -1
+            if (country >= 0) {
+                countrySp.setSelection(country)
+                fillStates(countries[country].nombre)
+                val st = stateSp.adapter?.let { a ->
+                    (0 until a.count).firstOrNull { a.getItem(it) == fp.state }
+                } ?: -1
+                if (st >= 0) stateSp.setSelection(st)
             }
-            updateSummary()
+            showDevice(fp)
+        } else {
+            title = "Nuevo perfil"
+            urlEt.setText("https://www.whatismyip.com")
+            countrySp.setSelection(0)
+            fillStates(countries.firstOrNull()?.nombre)
+            regenerate()
         }
-        findViewById<Button>(R.id.btnSave).setOnClickListener { save() }
-        updateSummary()
 
-        // Block de notas general flotante 🗒️
-        notes = FloatingNotes.attach(this)
+        findViewById<Button>(R.id.regenerate).setOnClickListener { regenerate() }
+        findViewById<Button>(R.id.save).setOnClickListener { save() }
+        findViewById<Button>(R.id.cancel).setOnClickListener { finish() }
     }
 
-    override fun onResume() {
-        super.onResume()
-        notes.onResume()
+    private fun fillStates(country: String?) {
+        val states = FingerprintGenerator.statesOf(country)
+        stateSp.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, states
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        if (states.isNotEmpty()) stateSp.setSelection(0)
     }
 
-    override fun onPause() {
-        super.onPause()
-        notes.onPause()
+    private fun selectedCountry(): String? =
+        countries.getOrNull(countrySp.selectedItemPosition)?.nombre
+
+    private fun selectedState(): String? = stateSp.selectedItem?.toString()
+
+    private fun showDevice(fp: Fingerprint) {
+        deviceTv.text = listOfNotNull(fp.deviceBrand, fp.deviceModel)
+            .joinToString(" ") + " · " + (fp.state ?: "") + " · " + fp.timezone
     }
 
-    /** Huella nueva: celular real de la base de datos + valores REALES del dispositivo. */
-    private fun newFingerprint(): Fingerprint {
+    private fun regenerate() {
+        val country = selectedCountry() ?: return
+        val state = selectedState()
+        fingerprint = buildFingerprint(country, state, existing?.fingerprint)
+        fingerprint?.let { showDevice(it) }
+    }
+
+    /**
+     * Genera una huella del país/estado pedidos. Como el generador sortea el
+     * estado, se reintenta hasta acertar el elegido (los estados son pocos,
+     * así que corta enseguida) y así la zona horaria, el idioma y el estado
+     * quedan SIEMPRE del mismo lugar.
+     */
+    private fun buildFingerprint(country: String, state: String?, base: Fingerprint?): Fingerprint {
+        var fp = generate(country)
+        var tries = 0
+        while (state != null && fp.state != state && tries < 200) {
+            fp = generate(country)
+            tries++
+        }
+        if (state != null && fp.state != state) fp = fp.copy(state = state)
+        return fp.copy(
+            blockWebRtc = webrtc.isChecked,
+            canvasSeed = base?.canvasSeed?.takeIf { it != 0 } ?: fp.canvasSeed
+        )
+    }
+
+    private fun generate(country: String): Fingerprint {
         val dm = resources.displayMetrics
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val mi = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(mi)
+        var ram = 3L * 1024 * 1024 * 1024
+        if (am != null) {
+            am.getMemoryInfo(mi)
+            if (mi.totalMem > 0) ram = mi.totalMem
+        }
+        val ua = try {
+            WebSettings.getDefaultUserAgent(this)
+        } catch (e: Exception) {
+            ""
+        }
+        val density = dm.density.takeIf { it > 0f } ?: 1f
         return FingerprintGenerator.generate(
-            blockWebRtc = switchWebRtc.isChecked,
-            realUserAgent = WebSettings.getDefaultUserAgent(this),
-            screenW = (dm.widthPixels / dm.density).toInt(),
-            screenH = (dm.heightPixels / dm.density).toInt(),
-            dpr = dm.density.toDouble(),
-            realCores = Runtime.getRuntime().availableProcessors(),
-            realRamBytes = mi.totalMem,
+            blockWebRtc = webrtc.isChecked,
+            realUserAgent = ua,
+            screenW = (dm.widthPixels / density).toInt().coerceAtLeast(1),
+            screenH = (dm.heightPixels / density).toInt().coerceAtLeast(1),
+            dpr = density.toDouble(),
+            realCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+            realRamBytes = ram,
             country = country
         )
     }
 
-    /** UTC (con horario de verano si corresponde) de la zona horaria del perfil. */
-    private fun utcLabel(timezone: String): String {
-        val offMin = TimeZone.getTimeZone(timezone)
-            .getOffset(System.currentTimeMillis()) / 60000
-        val ao = Math.abs(offMin)
-        val hh = (ao / 60).toString().padStart(2, '0')
-        val mm = (ao % 60).toString().padStart(2, '0')
-        return "UTC" + (if (offMin >= 0) "+" else "-") + hh + ":" + mm
-    }
-
-    private fun updateSummary() {
-        val fp = fingerprint
-        val device = listOfNotNull(fp.deviceBrand, fp.deviceModel)
-            .joinToString(" ").ifEmpty { "Celular del dispositivo real" }
-        val state = fp.state?.let { "Estado/Provincia: $it\n" } ?: ""
-        txtFp.text = "País: ${FingerprintGenerator.countryOf(fp)}\n" +
-            "Equipo: $device\n" +
-            "UA: ${fp.userAgent}\n" +
-            "Pantalla: ${fp.screenW}x${fp.screenH} @${fp.dpr}x\n" +
-            "Zona horaria: ${fp.timezone} (${utcLabel(fp.timezone)})\n" +
-            state +
-            "Idioma: ${fp.locale}\n" +
-            "GPU: ${fp.webglVendor} ${fp.webglRenderer}\n" +
-            "Núcleos: ${fp.hardwareConcurrency} · RAM: ${fp.deviceMemory} GB"
-    }
-
     private fun save() {
-        // El nombre ya no es obligatorio: si quedó vacío se usa la sugerencia
-        // (País - Estado/Provincia de la huella generada).
-        val name = editName.text?.toString()?.trim().orEmpty()
-            .ifEmpty { suggestedName.ifEmpty { FingerprintGenerator.nameFor(fingerprint) } }
-        fingerprint = fingerprint.copy(blockWebRtc = switchWebRtc.isChecked)
-
-        val startUrl = editUrl.text?.toString()?.trim().orEmpty()
-            .ifEmpty { "https://www.whatismyip.com" }
-
-        val profiles = ProfileStore.load()
-        val existing = profiles.firstOrNull { it.id == profileId }
-        if (existing == null) {
-            profiles.add(Profile(name = name, startUrl = startUrl, fingerprint = fingerprint))
-        } else {
-            existing.name = name
-            existing.startUrl = startUrl
-            existing.fingerprint = fingerprint
+        val name = nameEt.text.toString().trim()
+        if (name.isEmpty()) {
+            nameEt.error = "Poné un nombre"
+            return
         }
-        ProfileStore.save(profiles)
+        val country = selectedCountry()
+        if (country == null) return
+
+        val url = normalizeUrl(urlEt.text.toString().trim())
+        if (url.isEmpty()) {
+            urlEt.error = "Poné una URL"
+            return
+        }
+
+        val type = when (proxyType.selectedItemPosition) {
+            1 -> "http"
+            2 -> "socks5"
+            else -> null
+        }
+        var proxy: ProxyConfig? = null
+        if (type != null) {
+            val host = hostEt.text.toString().trim()
+            val port = portEt.text.toString().trim().toIntOrNull() ?: 0
+            if (host.isEmpty()) {
+                hostEt.error = "Falta el host"
+                return
+            }
+            if (port !in 1..65535) {
+                portEt.error = "Puerto inválido"
+                return
+            }
+            proxy = ProxyConfig(
+                type = type,
+                host = host,
+                port = port,
+                user = userEt.text.toString().trim(),
+                pass = passEt.text.toString()
+            )
+        }
+
+        val state = selectedState()
+        val old = existing
+        val oldFp = old?.fingerprint
+        // Si no cambió el lugar se conserva la huella: el perfil mantiene su
+        // identidad entre sesiones. Solo se regenera si cambió país/estado.
+        val fp = if (oldFp != null && oldFp.country == country && oldFp.state == state) {
+            oldFp.copy(blockWebRtc = webrtc.isChecked)
+        } else {
+            buildFingerprint(country, state, oldFp)
+        }
+
+        val profile = if (old != null) {
+            old.copy(
+                name = name,
+                notes = notesEt.text.toString().trim(),
+                startUrl = url,
+                proxy = proxy,
+                fingerprint = fp
+            )
+        } else {
+            Profile(
+                name = name,
+                notes = notesEt.text.toString().trim(),
+                startUrl = url,
+                proxy = proxy,
+                fingerprint = fp
+            )
+        }
+        ProfileStore.upsert(profile)
+        setResult(RESULT_OK)
         finish()
+    }
+
+    private fun normalizeUrl(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val lower = raw.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://") ||
+            lower.startsWith("about:") || lower.startsWith("file:")
+        ) {
+            return raw
+        }
+        return "https://$raw"
+    }
+
+    /** Listener de spinner sin el boilerplate de los 3 métodos. */
+    private class SimpleSelect(val onPick: (Int) -> Unit) :
+        android.widget.AdapterView.OnItemSelectedListener {
+        override fun onItemSelected(
+            parent: android.widget.AdapterView<*>?,
+            view: android.view.View?,
+            position: Int,
+            id: Long
+        ) = onPick(position)
+
+        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
     }
 }
