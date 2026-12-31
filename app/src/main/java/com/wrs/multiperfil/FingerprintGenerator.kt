@@ -1,5 +1,7 @@
+
 package com.wrs.multiperfil
 
+import java.text.Normalizer
 import kotlin.random.Random
 
 /**
@@ -408,6 +410,27 @@ object FingerprintGenerator {
         Phone("LG", "LG K52", "LM-K520", 10..11)
     )
 
+    /** Normaliza para comparar países con o sin tilde y con cualquier mayúscula. */
+    private fun normalize(s: String): String =
+        Normalizer.normalize(s.trim(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase()
+
+    /** Busca una persona por nombre de país (tolerante a tildes y mayúsculas). */
+    private fun personaByName(country: String?): Persona? {
+        if (country.isNullOrBlank()) return null
+        val q = normalize(country)
+        return personas.firstOrNull { normalize(it.country) == q }
+            ?: personas.firstOrNull { normalize(it.country).contains(q) }
+    }
+
+    /** ¿El país existe en la base de datos? */
+    fun isKnownCountry(country: String?): Boolean = personaByName(country) != null
+
+    /** Estados/provincias de un país (vacío si no existe). */
+    fun statesOf(country: String?): List<String> =
+        personaByName(country)?.states?.map { it.nombre } ?: emptyList()
+
     /**
      * @param realUserAgent UA real del WebView del dispositivo (solo para
      *        tomarle la versión de Chrome REAL del motor instalado).
@@ -429,7 +452,7 @@ object FingerprintGenerator {
         country: String? = null
     ): Fingerprint {
         val rnd = Random(System.nanoTime())
-        val persona = personas.firstOrNull { it.country == country } ?: personas.random(rnd)
+        val persona = personaByName(country) ?: personas.random(rnd)
         val estado = persona.states.random(rnd)
         val phone = phones.random(rnd)
         val androidVer = phone.android.random(rnd)
@@ -449,13 +472,13 @@ object FingerprintGenerator {
             // Idioma SIEMPRE del país elegido (o de su región si tiene propio).
             locale = estado.locale ?: persona.locale,
             languages = estado.langs ?: persona.langs,
-            screenW = screenW,
-            screenH = screenH,
-            dpr = dpr,
+            screenW = screenW.coerceAtLeast(1),
+            screenH = screenH.coerceAtLeast(1),
+            dpr = if (dpr > 0.0) dpr else 1.0,
             timezone = estado.tz,
             webglVendor = "GPU real del dispositivo",
             webglRenderer = "GPU real del dispositivo",
-            hardwareConcurrency = realCores,
+            hardwareConcurrency = realCores.coerceAtLeast(1),
             deviceMemory = deviceMemory,
             maxTouchPoints = 5,
             canvasSeed = rnd.nextInt(1, 999999),
@@ -502,17 +525,22 @@ object FingerprintGenerator {
         country = "Argentina"
     )
 
-    /** Nombre sugerido del perfil: País - Estado/Provincia acorde a la huella. */
+    /**
+     * Nombre sugerido del perfil: País - Estado/Provincia acorde a la huella.
+     * Determinista: si la huella ya trae un estado válido se usa ese, si no
+     * se usa el primero del país (antes se sorteaba y podía no coincidir).
+     */
     fun nameFor(fp: Fingerprint): String {
         val p = personaFor(fp)
         val state = p.states.firstOrNull { it.nombre == fp.state }?.nombre
-            ?: p.states.random(Random(System.nanoTime())).nombre
-        return p.country + " - " + state
+            ?: p.states.firstOrNull()?.nombre
+            ?: ""
+        return if (state.isEmpty()) p.country else p.country + " - " + state
     }
 
     /** País de la huella (perfiles viejos sin país: se deduce por el idioma). */
     private fun personaFor(fp: Fingerprint): Persona =
-        personas.firstOrNull { it.country == fp.country }
+        personaByName(fp.country)
             ?: personas.firstOrNull { p ->
                 p.locale == fp.locale || p.states.any { it.locale == fp.locale }
             }
