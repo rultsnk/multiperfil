@@ -1,5 +1,11 @@
 package com.wrs.multiperfil
 
+import com.wrs.multiperfil.web.Slot0Activity
+   import com.wrs.multiperfil.web.Slot1Activity
+   import com.wrs.multiperfil.web.Slot2Activity
+   import com.wrs.multiperfil.web.Slot3Activity
+   import com.wrs.multiperfil.web.Slot4Activity
+   import com.wrs.multiperfil.web.Slot5Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -95,14 +101,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launch(slot: Int, p: Profile) {
-        startActivity(
-            Intent(this, WebSlotActivity::class.java)
-                .putExtra(WebSlotActivity.EXTRA_SLOT, slot)
-                .putExtra(SlotState.EXTRA_PROFILE_ID, p.id)
-        )
-    }
+    private val slotClasses = arrayOf(
+       Slot0Activity::class.java, Slot1Activity::class.java, Slot2Activity::class.java,
+       Slot3Activity::class.java, Slot4Activity::class.java, Slot5Activity::class.java
+   )
 
+   private fun launch(slot: Int, p: Profile) {
+       startActivity(
+           Intent(this, slotClasses[slot])
+               .putExtra(SlotState.EXTRA_PROFILE_ID, p.id)
+       )
+   }
     private fun showOptions(p: Profile) {
         val items = arrayOf("Editar", "Duplicar", "Borrar")
         AlertDialog.Builder(this)
