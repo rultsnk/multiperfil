@@ -56,4 +56,11 @@
     <string name="home_start">Comenzar</string>
     <string name="proton_not_installed">La app Proton Mail no está instalada</string>
     <string name="gmail_not_installed">La app de Gmail no está instalada</string>
+    <string name="notes_label">Notas (opcional)</string>
+    <string name="proxy_type_label">Proxy</string>
+    <string name="country_label">País</string>
+    <string name="state_label">Estado / Provincia</string>
+    <string name="cancel">Cancelar</string>
+    <string name="download_started">Descarga iniciada</string>
+    <string name="download_complete">Descarga completa</string>
 </resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tráfico cifrado para todo, EXCEPTO el puente local del proxy (127.0.0.1),
+  que es HTTP a propósito: vive dentro del teléfono y es el que conecta el
+  WebView con el proxy del país de cada perfil.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

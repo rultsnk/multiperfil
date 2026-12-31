@@ -1,33 +1,52 @@
-
 package com.wrs.multiperfil.web
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.PopupMenu
 import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.addCallback
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.isVisible
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.wrs.multiperfil.Fingerprint
+import com.wrs.multiperfil.FloatingNotes
 import com.wrs.multiperfil.Profile
 import com.wrs.multiperfil.ProfileStore
+import com.wrs.multiperfil.R
 import com.wrs.multiperfil.SlotState
 import java.io.File
 import java.util.Locale
@@ -36,12 +55,19 @@ import java.util.concurrent.Executors
 /**
  * Host de UN slot de navegación. Cada slot corre en su propio proceso y con
  * su propio directorio de datos de WebView (cookies, storage y caché
- * aislados entre perfiles).
+ * aislados entre perfiles; el sufijo lo fija App.onCreate).
+ *
+ * Además del navegador, este slot:
+ *  - enruta TODO el tráfico por el proxy del perfil (vía LocalProxyBridge,
+ *    que agrega la autenticación que el proxy de WebView no soporta);
+ *  - descarga archivos (mp4, PDF, etiquetas, documentos) saliendo por el
+ *    MISMO proxy y con las MISMAS cookies del perfil;
+ *  - sube fotos de producto (galería o cámara) desde el mismo perfil.
  */
 open class WebSlotActivity : AppCompatActivity() {
 
-       /** Slot fijo de la subclase (o -1 si viene por extra). */
-       protected open val fixedSlot: Int = -1
+    /** Slot fijo de la subclase (o -1 si viene por extra). */
+    protected open val fixedSlot: Int = -1
 
     companion object {
         const val EXTRA_SLOT = "slot"
@@ -53,9 +79,20 @@ open class WebSlotActivity : AppCompatActivity() {
     /** JS de la huella: se construye UNA sola vez y se reutiliza en cada navegación. */
     private var spoofJs: String? = null
 
+    /** Puente local hacia el proxy upstream del perfil (con usuario/contraseña). */
+    private var bridge: LocalProxyBridge? = null
+
+    private var notes: FloatingNotes? = null
+
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
-    private lateinit var urlBar: TextView
+    private lateinit var urlBar: EditText
+
+    /** Callback del <input type="file"> de la página. */
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private lateinit var pickerLauncher: ActivityResultLauncher<Intent>
+    private lateinit var cameraLauncher: ActivityResultLauncher<Intent>
+    private var cameraUri: Uri? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,8 +108,8 @@ open class WebSlotActivity : AppCompatActivity() {
         }
         profile = loaded
 
-        // El JS se arma una vez acá: antes se reconstruía en CADA carga de
-        // página (regex, timezone, plantilla enorme) y se notaba en cada tap.
+        // El JS se arma una sola vez acá: antes se reconstruía en CADA carga
+        // de página (regex, timezone, plantilla enorme) y se notaba en cada tap.
         spoofJs = SpoofScript.build(loaded)
 
         // El locale del proceso (cada slot es su propio proceso) acompaña al
@@ -90,15 +127,6 @@ open class WebSlotActivity : AppCompatActivity() {
         }
         SlotState.writeSlotProfile(this, slot, loaded.id)
 
-        // setDataDirectorySuffix SOLO puede llamarse una vez por proceso: si
-        // Android recrea la actividad, la segunda llamada tira
-        // IllegalStateException y la pantalla quedaba en negro.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                WebView.setDataDirectorySuffix(suffix)
-            } catch (e: Exception) {
-            }
-        }
         WebView.setWebContentsDebuggingEnabled(true)
 
         setContentView(R.layout.activity_web_slot)
@@ -106,18 +134,55 @@ open class WebSlotActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         urlBar = findViewById(R.id.urlBar)
 
-        findViewById<View>(R.id.reload).setOnClickListener { webView.reload() }
-        findViewById<View>(R.id.close).setOnClickListener { finish() }
+        pickerLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            deliverFileResult(
+                WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            )
+        }
+        cameraLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == RESULT_OK && cameraUri != null) {
+                deliverFileResult(arrayOf(cameraUri!!))
+            } else {
+                deliverFileResult(null)
+            }
+        }
+
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            if (webView.canGoBack()) webView.goBack()
+        }
+        findViewById<ImageButton>(R.id.btnForward).setOnClickListener {
+            if (webView.canGoForward()) webView.goForward()
+        }
+        findViewById<ImageButton>(R.id.btnReload).setOnClickListener { webView.reload() }
+        findViewById<ImageButton>(R.id.btnDownloads).setOnClickListener { openSystemDownloads() }
+        findViewById<ImageButton>(R.id.btnMenu).setOnClickListener { v -> showMenu(v) }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener { finish() }
+
+        urlBar.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                goFromUrlBar()
+                true
+            } else {
+                false
+            }
+        }
 
         configureWebView(loaded.fingerprint)
-        applyProxy(loaded)
+        applyProxyAndLoad(loaded)
+
+        notes = FloatingNotes.attach(this)
+        askNotificationPermission()
 
         onBackPressedDispatcher.addCallback(this) {
             if (webView.canGoBack()) webView.goBack() else finish()
         }
-
-        webView.loadUrl(loaded.startUrl)
     }
+
+    // ------------------------------------------------------------------ WebView
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(fp: Fingerprint) {
@@ -160,17 +225,29 @@ open class WebSlotActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                 }
             }
+
+            override fun onShowFileChooser(
+                view: WebView?,
+                params: FileChooserParams,
+                callback: ValueCallback<Array<Uri>>
+            ): Boolean = chooseFile(params, callback)
         }
 
+        val js = spoofJs
+        val docStartSupported =
+            js != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                urlBar.text = url ?: ""
+                urlBar.setText(url ?: "")
                 progress.isVisible = true
+                // Respaldo para WebView viejos sin document-start script:
+                // se reinyecta en cada navegación con el mismo string cacheado.
+                if (!docStartSupported && js != null) view.evaluateJavascript(js, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 progress.isVisible = false
-                urlBar.text = url ?: ""
+                urlBar.setText(url ?: "")
             }
 
             override fun shouldOverrideUrlLoading(
@@ -186,48 +263,304 @@ open class WebSlotActivity : AppCompatActivity() {
                 handler.proceed()
             }
         }
-
-        // Camino principal: el script corre en document_start, ANTES que el
-        // JS de la página. Se registra una sola vez con el string ya armado.
-        val js = spoofJs
-        if (js != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (docStartSupported) {
             try {
-                WebViewCompat.addDocumentStartJavaScript(webView, js, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(webView, js!!, setOf("*"))
             } catch (e: Exception) {
             }
-        } else if (js != null) {
-            // Respaldo para WebView viejos: se reinyecta en cada navegación,
-            // pero reutilizando el mismo string cacheado.
-            webView.webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                    view.evaluateJavascript(js, null)
-                }
-            }
         }
-    }
 
-    private fun applyProxy(profile: Profile) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
-        val cfg = profile.proxy
+        // Sin esto, WebView NO descarga nada: los links de descarga (mp4,
+        // PDF de etiquetas, documentos) no hacían nada.
+        webView.setDownloadListener { url, _, contentDisposition, mimetype, _ ->
+            startDownload(url, contentDisposition, mimetype)
+        }
+
+        // Recibe los blob: que algunas páginas usan para generar descargas.
         try {
-            val builder = ProxyConfig.Builder()
-            if (cfg == null) {
-                builder.addProxyRule("direct://")
-            } else {
-                val scheme = if (cfg.type.equals("socks5", true)) "socks5" else "http"
-                builder.addProxyRule("$scheme://${cfg.host}:${cfg.port}")
-                if (cfg.user.isNotBlank()) {
-                    builder.setProxyUsername(cfg.user)
-                    builder.setProxyPassword(cfg.pass)
-                }
-            }
-            ProxyController.getInstance().setProxyOverride(
-                builder.build(),
-                Executors.newSingleThreadExecutor()
-            ) { }
+            webView.addJavascriptInterface(BlobSaver(), "MPBlob")
         } catch (e: Exception) {
         }
     }
+
+    // ------------------------------------------------------------------ proxy
+
+    /**
+     * Arranca el puente local (WebView -> 127.0.0.1 -> proxy upstream con
+     * usuario/contraseña) y apunta el proxy del WebView ahí. El proxy de
+     * WebView no soporta credenciales: por eso existe el puente.
+     */
+    private fun applyProxyAndLoad(p: Profile) {
+        val loadStart = { webView.loadUrl(p.startUrl) }
+        val cfg = p.proxy
+        val proxySupported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+
+        if (cfg == null) {
+            if (proxySupported) {
+                try {
+                    ProxyController.getInstance().setProxyOverride(
+                        ProxyConfig.Builder().addProxyRule("direct://").build(),
+                        Executors.newSingleThreadExecutor()
+                    ) { runOnUiThread { loadStart() } }
+                } catch (e: Exception) {
+                    loadStart()
+                }
+            } else {
+                loadStart()
+            }
+            return
+        }
+
+        try {
+            val b = LocalProxyBridge(
+                cfg.host, cfg.port, cfg.user, cfg.pass,
+                cfg.type.equals("socks5", true)
+            )
+            b.start()
+            bridge = b
+            if (!proxySupported) {
+                Toast.makeText(this, R.string.proxy_unsupported, Toast.LENGTH_LONG).show()
+                loadStart()
+                return
+            }
+            val rule = "http://127.0.0.1:${b.port}"
+            ProxyController.getInstance().setProxyOverride(
+                ProxyConfig.Builder().addProxyRule(rule).build(),
+                Executors.newSingleThreadExecutor()
+            ) { runOnUiThread { loadStart() } }
+        } catch (e: Exception) {
+            bridge = null
+            Toast.makeText(this, R.string.proxy_error, Toast.LENGTH_LONG).show()
+            loadStart()
+        }
+    }
+
+    // ------------------------------------------------------------------ descargas
+
+    private fun startDownload(url: String, contentDisposition: String?, mimetype: String?) {
+        val p = profile ?: return
+        val name = DownloadEngine.guessFileName(url, contentDisposition, mimetype)
+        val port = bridge?.port ?: -1
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            downloadBlob(url, name)
+            return
+        }
+        if (url.startsWith("data:", ignoreCase = true)) {
+            Thread { DownloadEngine.downloadDataUrl(applicationContext, name, url) }.start()
+            return
+        }
+        Thread {
+            DownloadEngine.download(
+                applicationContext, port, url,
+                p.fingerprint.userAgent, contentDisposition, mimetype
+            )
+        }.start()
+        Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Convierte un blob: en data URL dentro de la página y lo pasa al downloader. */
+    @SuppressLint("JavascriptInterface")
+    private fun downloadBlob(blobUrl: String, fileName: String) {
+        val js = "(function(){" +
+            "var u=" + jsQ(blobUrl) + ";" +
+            "fetch(u).then(function(r){return r.blob();})" +
+            ".then(function(b){return new Promise(function(ok,no){" +
+            "var fr=new FileReader();fr.onload=function(){ok(fr.result);};" +
+            "fr.onerror=no;fr.readAsDataURL(b);});})" +
+            ".then(function(d){" +
+            "if(d&&d.length<" + DownloadEngine.MAX_DATA_URL + "){window.MPBlob.save(" +
+            jsQ(fileName) + ",d);}" +
+            "else{window.MPBlob.save('__MP_ERROR__','');}" +
+            "}).catch(function(e){window.MPBlob.save('__MP_ERROR__','');});" +
+            "})();"
+        webView.evaluateJavascript(js, null)
+        Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Puente JS -> Kotlin para las descargas blob:. */
+    inner class BlobSaver {
+        @JavascriptInterface
+        fun save(name: String, dataUrl: String) {
+            if (name == "__MP_ERROR__") {
+                runOnUiThread {
+                    Toast.makeText(this@WebSlotActivity, R.string.download_failed, Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+            Thread {
+                DownloadEngine.downloadDataUrl(applicationContext, name, dataUrl)
+            }.start()
+        }
+    }
+
+    // ------------------------------------------------------------------ subida de archivos
+
+    private fun chooseFile(
+        params: WebChromeClient.FileChooserParams,
+        callback: ValueCallback<Array<Uri>>
+    ): Boolean {
+        // Si había un chooser pendiente, lo cerramos antes de abrir otro.
+        fileCallback?.onReceiveValue(null)
+        fileCallback = callback
+        val accept = params.acceptTypes.firstOrNull { it.isNotBlank() } ?: "*/*"
+        val capture = try {
+            params.isCaptureEnabled
+        } catch (e: Exception) {
+            false
+        }
+        if (capture && accept.contains("image")) {
+            launchCamera()
+            return true
+        }
+        val intent = try {
+            params.createIntent()
+        } catch (e: Exception) {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+        }
+        return try {
+            pickerLauncher.launch(intent)
+            true
+        } catch (e: Exception) {
+            fileCallback = null
+            false
+        }
+    }
+
+    private fun launchCamera() {
+        try {
+            val dir = File(cacheDir, "camera")
+            if (!dir.exists()) dir.mkdirs()
+            val f = File.createTempFile("mp_", ".jpg", dir)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            cameraUri = uri
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            intent.addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            cameraLauncher.launch(intent)
+        } catch (e: Exception) {
+            deliverFileResult(null)
+        }
+    }
+
+    private fun deliverFileResult(uris: Array<Uri>?) {
+        fileCallback?.onReceiveValue(uris)
+        fileCallback = null
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    private fun goFromUrlBar() {
+        val raw = urlBar.text.toString().trim()
+        if (raw.isEmpty()) return
+        val lower = raw.lowercase(Locale.ROOT)
+        val url = if (lower.startsWith("http://") || lower.startsWith("https://") ||
+            lower.startsWith("about:") || lower.startsWith("file:")
+        ) raw else "https://$raw"
+        webView.loadUrl(url)
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(urlBar.windowToken, 0)
+        webView.requestFocus()
+    }
+
+    private fun showMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, getString(R.string.reload))
+        popup.menu.add(0, 2, 1, getString(R.string.open_downloads))
+        popup.menu.add(0, 3, 2, getString(R.string.wipe_data))
+        popup.menu.add(0, 4, 3, getString(R.string.close_profile))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> webView.reload()
+                2 -> openSystemDownloads()
+                3 -> confirmWipe()
+                4 -> finish()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun openSystemDownloads() {
+        try {
+            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun confirmWipe() {
+        val p = profile ?: return
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.wipe_data))
+            .setMessage(
+                "¿Borrar cookies, sesiones y caché de «${p.name}»? " +
+                    "El perfil queda como recién creado."
+            )
+            .setPositiveButton(getString(R.string.delete)) { _, _ -> wipeProfileData() }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun wipeProfileData() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            webView.clearCache(true)
+            webView.clearHistory()
+        } catch (e: Exception) {
+        }
+        Toast.makeText(this, R.string.profile_deleted, Toast.LENGTH_SHORT).show()
+        profile?.let { webView.loadUrl(it.startUrl) }
+    }
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+    }
+
+    // ------------------------------------------------------------------ ciclo de vida
+
+    override fun onResume() {
+        super.onResume()
+        notes?.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        notes?.onPause()
+        try {
+            CookieManager.getInstance().flush()
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun onDestroy() {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        try {
+            bridge?.stop()
+        } catch (e: Exception) {
+        }
+        try {
+            webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        } catch (e: Exception) {
+        }
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ utilidades
 
     /** Borra el directorio de datos del slot (cookies, storage, caché). */
     private fun wipeSlotData(suffix: String) {
@@ -238,18 +571,7 @@ open class WebSlotActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        CookieManager.getInstance().flush()
-    }
-
-    override fun onDestroy() {
-        try {
-            webView.stopLoading()
-            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-            webView.destroy()
-        } catch (e: Exception) {
-        }
-        super.onDestroy()
-    }
+    private fun jsQ(s: String): String =
+        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "") + "\""
 }

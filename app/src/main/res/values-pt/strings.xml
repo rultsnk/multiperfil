@@ -50,10 +50,17 @@
     <string name="close">Fechar</string>
     <string name="app_not_installed">Este aplicativo não está instalado</string>
     <string name="home_step1">1. Copie o usuário ou os dados necessários</string>
-    <string name="home_open_proton">Ir para o Proton</string>
+    <string name="home_open_proton">Ir ao Proton</string>
     <string name="home_step2">2. Ir ao Gmail para a verificação</string>
     <string name="home_open_gmail">Abrir GMAIL</string>
     <string name="home_start">Começar</string>
     <string name="proton_not_installed">O app Proton Mail não está instalado</string>
     <string name="gmail_not_installed">O app Gmail não está instalado</string>
+    <string name="notes_label">Notas (opcional)</string>
+    <string name="proxy_type_label">Proxy</string>
+    <string name="country_label">País</string>
+    <string name="state_label">Estado / Província</string>
+    <string name="cancel">Cancelar</string>
+    <string name="download_started">Download iniciado</string>
+    <string name="download_complete">Download concluído</string>
 </resources>

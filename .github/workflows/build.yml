@@ -1,30 +1,116 @@
 name: Compilar APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: write
+  issues: write
+
+concurrency:
+  group: build-apk
+  # Un push nuevo cancela las runs viejas en cola: solo importa el último estado del código.
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
+
       - name: Instalar JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
       - name: Instalar Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
+      - name: Crear label de build fallido
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh label create build-failed --color d73a4a --force || true
+
+      - name: Asegurar keystore de firma
+        run: |
+          if [ ! -f keystore/multiperfil.jks ]; then
+            mkdir -p keystore
+            keytool -genkeypair -v \
+              -keystore keystore/multiperfil.jks \
+              -alias multiperfil -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass multiperfil2024 -keypass multiperfil2024 \
+              -dname "CN=MultiPerfil, OU=Local, O=wrs, L=Buenos Aires, C=AR"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add keystore/multiperfil.jks
+            git commit -m "chore: keystore de firma para releases [skip ci]"
+            git push
+          fi
+
       - name: Compilar APK
-        run: gradle assembleDebug --no-daemon
-      - name: Publicar APK como release
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Abrir issue con el error
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Falló la compilación en la run $GITHUB_RUN_NUMBER."
+            echo ""
+            echo "Log completo: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo ""
+            echo '```'
+            tail -n 200 build.log || true
+            echo '```'
+          } > issue_body.md
+          gh issue create \
+            --title "Build fallido (run $GITHUB_RUN_NUMBER)" \
+            --body-file issue_body.md \
+            --label build-failed
+
+      - name: Renombrar APK
+        if: success()
+        run: cp app/build/outputs/apk/release/app-release.apk release.apk
+
+      - name: Publicar release
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/app-debug.apk
-          tag_name: v2.2
-          name: MultiPerfil v2.2
+          files: release.apk
+          tag_name: v2.3.${{ github.run_number }}
+          name: MultiPerfil v2.3 (build ${{ github.run_number }})
+          body: |
+            APK corregido. Novedades de esta versión:
+
+            - Perfiles estables: cada cuenta con su propio dispositivo simulado
+              (cookies, storage y caché aislados por proceso).
+            - Proxy del país de cada filial con usuario/contraseña (HTTP y SOCKS5),
+              incluidas las descargas: salen por el mismo proxy y con las mismas
+              cookies del perfil.
+            - Descargas arregladas: mp4 de clientes, PDF de etiquetas y documentos
+              se guardan en Descargas con notificación de progreso.
+            - Subida de fotos de producto (galería o cámara) desde el mismo perfil.
+
+            Instalá este release.apk encima de la versión anterior: está firmado
+            con la misma clave, así conserva tus perfiles.
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cerrar issues de build fallido
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for n in $(gh issue list --label build-failed --state open --json number --jq '.[].number'); do
+            gh issue close "$n" -c "Corregido: build exitoso en la run $GITHUB_RUN_NUMBER."
+          done
