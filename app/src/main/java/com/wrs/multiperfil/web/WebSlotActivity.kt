@@ -228,8 +228,8 @@ open class WebSlotActivity : AppCompatActivity() {
 
             override fun onShowFileChooser(
                 view: WebView?,
-                params: FileChooserParams,
-                callback: ValueCallback<Array<Uri>>
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams
             ): Boolean = chooseFile(params, callback)
         }
 
