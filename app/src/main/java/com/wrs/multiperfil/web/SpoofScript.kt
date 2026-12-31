@@ -23,6 +23,9 @@ import java.util.TimeZone
  * 7. WebRTC no se borra (borrarlo es señal clásica de bot): se deja el
  *    constructor real pero sin servidores ICE, así no se puede descubrir
  *    la IP pública y parece una red corporativa restringida.
+ * 8. Los getters del prototipo NO llevan setter (Chrome real tampoco lo
+ *    tiene) y las fechas inválidas devuelven "Invalid Date" / NaN, igual
+ *    que el motor: nada se comporta distinto a lo esperado.
  */
 object SpoofScript {
 
@@ -88,16 +91,16 @@ object SpoofScript {
             try {
               Object.defineProperty(fn, 'name', { value: name, configurable: true });
             } catch (e) {}
-            nativeNames.set(fn, name);
+            try { nativeNames.set(fn, name); } catch (e) {}
             return fn;
           };
           // Definir en el PROTOTIPO (como Chrome real), no en la instancia:
           // navigator.hasOwnProperty('language') sigue dando false.
+          // Sin setter, igual que el motor: asignar no cambia el valor.
           var defProto = function(proto, prop, value){
             try {
               Object.defineProperty(proto, prop, {
                 get: native(function(){ return value; }, 'get ' + prop),
-                set: native(function(){}, 'set ' + prop),
                 configurable: true,
                 enumerable: true
               });
@@ -179,11 +182,16 @@ object SpoofScript {
 
             // Fecha desplazada: sus getters UTC dan la hora LOCAL DEL PERFIL.
             var shifted = function(d){ return new Date(d.getTime() + javaOff * 60000); };
+            var valid = function(d){ return !isNaN(d.getTime()); };
             var DW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
             var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
             var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
 
-            Date.prototype.getTimezoneOffset = native(function(){ return jsOff; }, 'getTimezoneOffset');
+            var origTZO = Date.prototype.getTimezoneOffset;
+            Date.prototype.getTimezoneOffset = native(function(){
+              if (!valid(this)) { return origTZO.call(this); }
+              return jsOff;
+            }, 'getTimezoneOffset');
 
             // Getters de hora local: leen la fecha desplazada con getters
             // UTC, así devuelven la hora del perfil y no la real del celu.
@@ -201,10 +209,16 @@ object SpoofScript {
             patchGetter('getMinutes', 'getUTCMinutes');
             patchGetter('getMonth', 'getUTCMonth');
             patchGetter('getSeconds', 'getUTCSeconds');
+            // getYear() = año - 1900, igual que el motor.
+            var origGY = Date.prototype.getUTCFullYear;
+            Date.prototype.getYear = native(function(){
+              return origGY.call(shifted(this)) - 1900;
+            }, 'getYear');
 
             // toString/toDateString/toTimeString con la zona del perfil
             // (antes mostraban la zona REAL del dispositivo).
             Date.prototype.toString = native(function(){
+              if (!valid(this)) { return 'Invalid Date'; }
               var s = shifted(this);
               return DW[s.getUTCDay()] + ' ' + MO[s.getUTCMonth()] + ' ' +
                 s.getUTCDate() + ' ' + s.getUTCFullYear() + ' ' +
@@ -212,11 +226,13 @@ object SpoofScript {
                 p2(s.getUTCSeconds()) + ' ' + gmtStr + ' (' + tz + ')';
             }, 'toString');
             Date.prototype.toDateString = native(function(){
+              if (!valid(this)) { return 'Invalid Date'; }
               var s = shifted(this);
               return DW[s.getUTCDay()] + ' ' + MO[s.getUTCMonth()] + ' ' +
                 s.getUTCDate() + ' ' + s.getUTCFullYear();
             }, 'toDateString');
             Date.prototype.toTimeString = native(function(){
+              if (!valid(this)) { return 'Invalid Date'; }
               var s = shifted(this);
               return p2(s.getUTCHours()) + ':' + p2(s.getUTCMinutes()) + ':' +
                 p2(s.getUTCSeconds()) + ' ' + gmtStr + ' (' + tz + ')';
