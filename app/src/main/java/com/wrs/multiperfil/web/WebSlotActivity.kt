@@ -657,7 +657,7 @@ open class WebSlotActivity : AppCompatActivity() {
 
     /**
      * MIME types válidos a partir del accept del input. Entiende MIME reales
-     * (image/*, video/mp4) y también extensiones (.jpg, .mp4), que algunos
+     * (image, video) y también extensiones (.jpg, .mp4), que algunos
      * sitios usan y el selector del sistema no comprende.
      */
     private fun acceptMimes(types: Array<String>): List<String> {
