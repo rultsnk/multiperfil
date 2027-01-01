@@ -25,9 +25,11 @@ android {
         if (keystoreFile.exists()) {
             create("releaseStore") {
                 storeFile = keystoreFile
-                storePassword = System.getenv("MP_STORE_PASSWORD") ?: "multiperfil2024"
+                storePassword = System.getenv("MP_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: "multiperfil2024"
                 keyAlias = "multiperfil"
-                keyPassword = System.getenv("MP_KEY_PASSWORD") ?: "multiperfil2024"
+                keyPassword = System.getenv("MP_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: "multiperfil2024"
             }
         }
     }

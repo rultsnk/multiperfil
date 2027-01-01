@@ -78,12 +78,12 @@ jobs:
             echo ""
             echo "## Errores del compilador"
             echo '```'
-            grep -E "^e: |error: |FAILURE" build.log | head -n 120 || true
+            grep -E "^e: |error: |ERROR|FAILURE|Missing class|Execution failed" build.log | head -n 160 || true
             echo '```'
             echo ""
             echo "## Contexto"
             echo '```'
-            grep -B 3 -A 1 "^e: " build.log | head -n 150 || true
+            grep -B 2 -A 25 "FAILURE" build.log | head -n 200 || true
             echo '```'
           } > issue_body.md
           gh issue create \
