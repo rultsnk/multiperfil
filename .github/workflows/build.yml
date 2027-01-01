@@ -100,11 +100,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.8.${{ github.run_number }}
-          name: MultiPerfil v2.8 (build ${{ github.run_number }})
+          tag_name: v2.9.${{ github.run_number }}
+          name: MultiPerfil v2.9 (build ${{ github.run_number }})
           body: |
             Novedades de esta versión:
 
+            - Nombre del perfil OPCIONAL: si lo dejás vacío se nombra solo
+              con "País - Provincia/Estado", como en las primeras versiones.
+            - Al tocar un perfil entra DIRECTO a su espacio (reusa el suyo
+              si ya estaba en uno y si no toma el primero libre): sin
+              diálogo de slots. Solo pregunta si los 6 están ocupados.
+            - Botón 🌐 abajo a la izquierda: abre la app de VPN instalada.
+            - En la guía de cada perfil, arriba de "Comenzar" hay un menú
+              para elegir con qué página abrir (la del perfil o una de las
+              9 rápidas).
+            - Todo lo demás queda igual (huella v2.8, subida de archivos,
+              guía HOME, descargas, notas flotantes, historial).
+
+            Historial:
             - VUELVE el método de huella de las versiones que funcionaban
               (1.x a 2.3): pantalla, densidad, núcleos, RAM, GPU y
               userAgentData vuelven a ser los REALES del dispositivo. Solo se

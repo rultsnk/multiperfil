@@ -54,6 +54,9 @@ class MainActivity : AppCompatActivity() {
         // Proton antes de crear un perfil), como en la versión anterior.
         findViewById<View>(R.id.fab).setOnClickListener { showCacheReminder() }
 
+        // Botón 🌐 (abajo a la izquierda): acceso directo a la app de VPN.
+        findViewById<View>(R.id.fabVpn).setOnClickListener { openVpnApp() }
+
         // Block de notas general flotante (el mismo en toda la app).
         notes = FloatingNotes.attach(this)
     }
@@ -171,6 +174,18 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
+    /** Abre la app externa de VPN ya instalada. */
+    private fun openVpnApp() {
+        val pkg = "com.freeandroidvpn.openvpn"
+        val i = packageManager.getLaunchIntentForPackage(pkg)
+        if (i != null) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } else {
+            Toast.makeText(this, R.string.app_not_installed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun isPackageInstalled(pkg: String): Boolean = try {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             packageManager.getPackageInfo(
@@ -200,35 +215,36 @@ class MainActivity : AppCompatActivity() {
         return parts.joinToString(" · ")
     }
 
-    private fun chooseSlot(p: Profile) {
+    /**
+     * Abre el perfil SIN elegir espacio (como en las primeras versiones):
+     * reusa su propio espacio si ya está en uno (conserva sus cookies y su
+     * sesión) y si no entra en el primero libre. Solo si los 6 espacios
+     * están ocupados pregunta cuál reemplazar.
+     */
+    private fun openProfile(p: Profile) {
+        for (i in 0 until SlotState.NUM_SLOTS) {
+            if (SlotState.readSlotProfile(this, i) == p.id) {
+                launch(i, p)
+                return
+            }
+        }
+        val free = (0 until SlotState.NUM_SLOTS).firstOrNull { i ->
+            ProfileStore.findById(SlotState.readSlotProfile(this, i)) == null
+        }
+        if (free != null) {
+            launch(free, p)
+            return
+        }
         val items = (0 until SlotState.NUM_SLOTS).map { i ->
-            val occupant = ProfileStore.findById(SlotState.readSlotProfile(this, i))
-            val head = "Slot ${i + 1}"
-            if (occupant == null) "$head — libre" else "$head — ${occupant.name}"
+            ProfileStore.findById(SlotState.readSlotProfile(this, i))?.name
+                ?: "Espacio ${i + 1}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Abrir «${p.name}» en…")
-            .setItems(items) { _, which -> openSlot(which, p) }
+            .setTitle("Los 6 espacios están en uso")
+            .setMessage("¿Cuál reemplazas con «${p.name}»? Se borran sus cookies y su sesión.")
+            .setItems(items) { _, which -> launch(which, p) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-    }
-
-    private fun openSlot(slot: Int, p: Profile) {
-        val current = SlotState.readSlotProfile(this, slot)
-        if (!current.isNullOrBlank() && current != p.id) {
-            val other = ProfileStore.findById(current)
-            AlertDialog.Builder(this)
-                .setTitle("Slot ${slot + 1} ocupado")
-                .setMessage(
-                    "Ahí está «${other?.name ?: current}». Se van a borrar sus " +
-                        "cookies y su sesión para abrir «${p.name}»."
-                )
-                .setPositiveButton("Continuar") { _, _ -> launch(slot, p) }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        } else {
-            launch(slot, p)
-        }
     }
 
     private val slotClasses = arrayOf(
@@ -306,7 +322,7 @@ class MainActivity : AppCompatActivity() {
             holder.notes.isVisible = p.notes.isNotBlank()
             holder.notes.text = p.notes
             holder.proxyBadge.isVisible = p.proxy != null
-            holder.itemView.setOnClickListener { chooseSlot(p) }
+            holder.itemView.setOnClickListener { openProfile(p) }
             holder.itemView.setOnLongClickListener { showOptions(p); true }
         }
 

@@ -187,11 +187,9 @@ class EditProfileActivity : AppCompatActivity() {
     }
 
     private fun save() {
-        val name = nameEt.text.toString().trim()
-        if (name.isEmpty()) {
-            nameEt.error = "Poné un nombre"
-            return
-        }
+        // Nombre OPCIONAL: si se deja vacío se usa "País - Estado" de la
+        // huella generada, como en las primeras versiones.
+        val typedName = nameEt.text.toString().trim()
         val country = selectedCountry()
         if (country == null) return
 
@@ -237,6 +235,8 @@ class EditProfileActivity : AppCompatActivity() {
         } else {
             buildFingerprint(country, state, oldFp)
         }
+
+        val name = typedName.ifBlank { FingerprintGenerator.nameFor(fp) }
 
         val profile = if (old != null) {
             old.copy(

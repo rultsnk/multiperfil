@@ -86,6 +86,19 @@ open class WebSlotActivity : AppCompatActivity() {
         private val WEB_SCHEMES = setOf(
             "http", "https", "about", "file", "data", "blob", "javascript", "chrome"
         )
+        /** Páginas rápidas de la guía HOME (además de la URL del perfil). */
+        private val HOME_URLS = listOf(
+            "https://www.nsfwwan.video",
+            "https://www.motion16.com",
+            "https://www.nsfwimg2video.com",
+            "https://www.nsfwseedance.ai",
+            "https://www.bestdeepfake.ai",
+            "https://www.vidogrid.ai/",
+            "https://www.dessi.com",
+            "https://www.tryveo3.ai/features/v3",
+            "https://myedit.online/en/audio-editor/ai-sound-effect-generator/edit"
+        )
+
         private const val KEY_PROTON = "home_proton"
         private const val KEY_GMAIL = "home_gmail"
         private const val KEY_HOME_DONE = "home_done"
@@ -308,8 +321,28 @@ open class WebSlotActivity : AppCompatActivity() {
             }
         }
 
-        // Comenzar: abre la URL por defecto del perfil.
-        btnComenzar.setOnClickListener { startBrowsing(p.startUrl) }
+        // Menú de páginas (justo arriba de "Comenzar"): elegir con cuál
+        // abrir, además de la URL del perfil.
+        val urls = (listOf(p.startUrl) + HOME_URLS).distinct()
+        var chosen = p.startUrl
+        val btnUrl = findViewById<Button>(R.id.btnUrlMenu)
+        btnUrl.background = pill(Color.parseColor("#33FFFFFF"), Color.WHITE)
+        btnUrl.setTextColor(Color.WHITE)
+        btnUrl.text = chosen
+        btnUrl.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Elegir página")
+                .setItems(urls.toTypedArray()) { _, which ->
+                    chosen = urls[which]
+                    btnUrl.text = chosen
+                    findViewById<android.widget.TextView>(R.id.homeUrl).text = chosen
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show()
+        }
+
+        // Comenzar: abre la página elegida (o la del perfil si no se cambió).
+        btnComenzar.setOnClickListener { startBrowsing(chosen) }
     }
 
     /** Botón de paso: blanco translúcido al inicio, verde cuando ya se tocó. */

@@ -41,4 +41,16 @@
         android:layout_margin="16dp"
         android:contentDescription="@string/new_profile"
         android:src="@drawable/ic_add" />
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/fabVpn"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="16dp"
+        android:background="@drawable/vpn_circle"
+        android:contentDescription="Abrir VPN"
+        android:stateListAnimator="@null"
+        android:text="🌐"
+        android:textSize="24sp" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

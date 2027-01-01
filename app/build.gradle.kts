@@ -17,8 +17,8 @@ android {
         applicationId = "com.wrs.multiperfil"
         minSdk = 28
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.8"
+        versionCode = 21
+        versionName = "2.9"
     }
 
     signingConfigs {
