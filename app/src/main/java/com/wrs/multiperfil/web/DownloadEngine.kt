@@ -121,11 +121,22 @@ object DownloadEngine {
 
     // ------------------------------------------------------------------ descarga data:/blob:
 
+    /** Limpia un nombre de archivo: sin rutas, sin caracteres raros, sin puntos iniciales. */
+    fun sanitizeName(raw: String): String {
+        var n = raw.substringBefore('?')
+            .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+            .trim()
+            .trimStart('.')
+        if (n.isBlank()) n = "descarga"
+        return n.take(120)
+    }
+
     /** Guarda un data URL (así llegan las descargas blob: de las páginas). */
     fun downloadDataUrl(context: Context, fileName: String, dataUrl: String) {
+        val safeName = sanitizeName(fileName)
         val nm = notifications(context)
         val notifId = nextId.incrementAndGet()
-        notifyStart(context, nm, notifId, fileName)
+        notifyStart(context, nm, notifId, safeName)
         try {
             val comma = dataUrl.indexOf(',')
             if (comma < 0 || !dataUrl.startsWith("data:", true)) {
@@ -141,17 +152,17 @@ object DownloadEngine {
             }
             val mime = header.substringBefore(';').trim()
                 .ifBlank { "application/octet-stream" }
-            val (uri, out) = createTarget(context, fileName, mime)
+            val (uri, out) = createTarget(context, safeName, mime)
             try {
                 out.write(bytes)
                 out.flush()
                 finishPending(context, uri)
-                notifyDone(context, nm, notifId, fileName, mime, uri)
+                notifyDone(context, nm, notifId, safeName, mime, uri)
             } finally {
                 try { out.close() } catch (e: Exception) {}
             }
         } catch (e: Exception) {
-            notifyFail(context, nm, notifId, fileName)
+            notifyFail(context, nm, notifId, safeName)
         }
     }
 
@@ -261,9 +272,7 @@ object DownloadEngine {
             }
         }
         if (name.isNullOrBlank()) name = "descarga"
-        name = name.substringBefore('?')
-        name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
-        if (name.isBlank()) name = "descarga"
+        name = sanitizeName(name)
         // Sin extensión conocida: se deduce del mimetype (mp4, pdf, zip...).
         if (!name.contains('.')) {
             val ext = when (mimetype?.substringBefore(';')?.trim()?.lowercase()) {

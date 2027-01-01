@@ -6,6 +6,8 @@ import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -26,6 +28,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.PopupMenu
@@ -40,6 +43,8 @@ import androidx.core.content.FileProvider
 import androidx.core.view.isVisible
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.wrs.multiperfil.Fingerprint
@@ -58,6 +63,11 @@ import java.util.concurrent.Executors
  * aislados entre perfiles; el sufijo lo fija App.onCreate).
  *
  * Además del navegador, este slot:
+ *  - muestra la GUIA HOME antes de navegar: pasos para abrir Proton Mail,
+ *    Gmail (verificación) y recién ahí "Comenzar" con la URL del perfil;
+ *  - redirige a OTRAS APLICACIONES: los enlaces intent:// y los esquemas
+ *    no web (whatsapp:, mailto:, mercadoLibre app, etc.) abren la app
+ *    externa correspondiente en vez de morir dentro del WebView;
  *  - enruta TODO el tráfico por el proxy del perfil (vía LocalProxyBridge,
  *    que agrega la autenticación que el proxy de WebView no soporta);
  *  - descarga archivos (mp4, PDF, etiquetas, documentos) saliendo por el
@@ -71,6 +81,12 @@ open class WebSlotActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_SLOT = "slot"
+        private val WEB_SCHEMES = setOf(
+            "http", "https", "about", "file", "data", "blob", "javascript", "chrome"
+        )
+        private const val KEY_PROTON = "home_proton"
+        private const val KEY_GMAIL = "home_gmail"
+        private const val KEY_HOME_DONE = "home_done"
     }
 
     private var slot = -1
@@ -87,6 +103,15 @@ open class WebSlotActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var urlBar: EditText
+    private lateinit var homeScreen: View
+
+    // Estado de la guía HOME (se conserva si Android recrea la pantalla).
+    private var protonDone = false
+    private var gmailDone = false
+    private var homeDismissed = false
+    private var proxyReady = false
+    private var pendingStart = false
+    private var pendingUrl: String? = null
 
     /** Callback del <input type="file"> de la página. */
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -107,6 +132,11 @@ open class WebSlotActivity : AppCompatActivity() {
             return
         }
         profile = loaded
+
+        // Estado de la guía HOME tras una recreación de la pantalla.
+        protonDone = savedInstanceState?.getBoolean(KEY_PROTON) ?: false
+        gmailDone = savedInstanceState?.getBoolean(KEY_GMAIL) ?: false
+        homeDismissed = savedInstanceState?.getBoolean(KEY_HOME_DONE) ?: false
 
         // El JS se arma una sola vez acá: antes se reconstruía en CADA carga
         // de página (regex, timezone, plantilla enorme) y se notaba en cada tap.
@@ -133,6 +163,7 @@ open class WebSlotActivity : AppCompatActivity() {
         webView = findViewById(R.id.webView)
         progress = findViewById(R.id.progress)
         urlBar = findViewById(R.id.urlBar)
+        homeScreen = findViewById(R.id.homeScreen)
 
         pickerLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
@@ -172,14 +203,125 @@ open class WebSlotActivity : AppCompatActivity() {
         }
 
         configureWebView(loaded.fingerprint)
-        applyProxyAndLoad(loaded)
+        applyMetadata(webView.settings, loaded.fingerprint)
+        setupHome()
+
+        // La navegación arranca cuando la guía HOME se cierra ("Comenzar" o
+        // URL escrita), esperando al proxy si todavía no está listo.
+        applyProxy(loaded) {
+            if (homeDismissed || pendingStart) {
+                pendingStart = false
+                val url = pendingUrl ?: loaded.startUrl
+                pendingUrl = null
+                startBrowsing(url)
+            }
+        }
 
         notes = FloatingNotes.attach(this)
         askNotificationPermission()
 
         onBackPressedDispatcher.addCallback(this) {
-            if (webView.canGoBack()) webView.goBack() else finish()
+            if (homeScreen.isVisible) {
+                finish()
+            } else if (webView.canGoBack()) {
+                webView.goBack()
+            } else {
+                finish()
+            }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PROTON, protonDone)
+        outState.putBoolean(KEY_GMAIL, gmailDone)
+        outState.putBoolean(KEY_HOME_DONE, homeDismissed)
+    }
+
+    // ------------------------------------------------------------------ guía HOME
+
+    /**
+     * Guía de pasos previos (como en la versión anterior): abrir Proton Mail
+     * (copiar el usuario), abrir Gmail (verificación) y recién ahí
+     * "Comenzar" con la URL del perfil. Los pasos 1 y 2 son opcionales.
+     */
+    private fun setupHome() {
+        val p = profile ?: return
+        findViewById<android.widget.TextView>(R.id.homeUrl).text = p.startUrl
+        homeScreen.isVisible = !homeDismissed
+
+        val btnProton = findViewById<Button>(R.id.btnAbrirProton)
+        val btnGmail = findViewById<Button>(R.id.btnAbrirGmail)
+        val btnComenzar = findViewById<Button>(R.id.btnComenzar)
+        paintStep(btnProton, protonDone)
+        paintStep(btnGmail, gmailDone)
+        btnComenzar.background = pill(Color.WHITE, Color.parseColor("#FDE68A"))
+
+        // 1. Abrir la app Proton Mail ya instalada
+        btnProton.setOnClickListener {
+            val i = packageManager.getLaunchIntentForPackage("ch.protonmail.android")
+            if (i != null) {
+                protonDone = true
+                paintStep(btnProton, true)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            } else {
+                Toast.makeText(this, R.string.proton_not_installed, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // 2. Abrir Gmail para la verificación
+        btnGmail.setOnClickListener {
+            val i = packageManager.getLaunchIntentForPackage("com.google.android.gm")
+            if (i != null) {
+                gmailDone = true
+                paintStep(btnGmail, true)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            } else {
+                Toast.makeText(this, R.string.gmail_not_installed, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Comenzar: abre la URL por defecto del perfil.
+        btnComenzar.setOnClickListener { startBrowsing(p.startUrl) }
+    }
+
+    /** Botón de paso: blanco translúcido al inicio, verde cuando ya se tocó. */
+    private fun paintStep(btn: Button, done: Boolean) {
+        if (done) {
+            btn.background = pill(Color.parseColor("#22C55E"), Color.WHITE)
+            btn.setTextColor(Color.WHITE)
+            val base = btn.text.toString().removePrefix("\u2713 ")
+            btn.text = "\u2713 " + base
+        } else {
+            btn.background = pill(Color.parseColor("#33FFFFFF"), Color.WHITE)
+            btn.setTextColor(Color.WHITE)
+        }
+    }
+
+    private fun pill(fill: Int, stroke: Int) = GradientDrawable().apply {
+        cornerRadius = 100 * resources.displayMetrics.density
+        setColor(fill)
+        setStroke((2 * resources.displayMetrics.density).toInt(), stroke)
+    }
+
+    /** Oculta la guía HOME y abre la navegación (espera al proxy si hace falta). */
+    private fun startBrowsing(url: String) {
+        homeDismissed = true
+        homeScreen.isVisible = false
+        if (!proxyReady) {
+            pendingStart = true
+            pendingUrl = url
+            return
+        }
+        webView.loadUrl(url, acceptLanguage())
+    }
+
+    /** Header Accept-Language con los idiomas del perfil. */
+    private fun acceptLanguage(): Map<String, String> {
+        val langs = profile?.fingerprint?.languages ?: return emptyMap()
+        return mapOf("Accept-Language" to langs.joinToString(","))
     }
 
     // ------------------------------------------------------------------ WebView
@@ -253,14 +395,36 @@ open class WebSlotActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
-            ): Boolean = false
+            ): Boolean {
+                // Redireccionamiento a otras aplicaciones: los esquemas no web
+                // (intent://, whatsapp:, mailto:, market://, apps de mercado,
+                // etc.) abren la app externa correspondiente.
+                val scheme = request.url.scheme?.lowercase(Locale.ROOT) ?: return false
+                if (scheme in WEB_SCHEMES) return false
+                return try {
+                    val raw = request.url.toString()
+                    val i = if (scheme == "intent") {
+                        Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+                    } else {
+                        Intent(Intent.ACTION_VIEW, request.url)
+                    }
+                    startActivity(i)
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
 
             override fun onReceivedSslError(
                 view: WebView,
                 handler: SslErrorHandler,
                 error: SslError
             ) {
-                handler.proceed()
+                when (error.primaryError) {
+                    SslError.SSL_UNTRUSTED, SslError.SSL_EXPIRED, SslError.SSL_IDMISMATCH ->
+                        handler.proceed()
+                    else -> handler.cancel()
+                }
             }
         }
         if (docStartSupported) {
@@ -283,6 +447,47 @@ open class WebSlotActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Metadatos UA-CH (userAgentData) del WebView alineados con la huella:
+     * el modelo de celular, la versión de Android y las marcas de Chrome
+     * que el User-Agent dice tener, para que las webs que consultan la API
+     * moderna de Client Hints vean lo mismo que el UA clásico.
+     */
+    @OptIn(androidx.webkit.ExperimentalWebViewApi::class)
+    private fun applyMetadata(settings: WebSettings, fp: Fingerprint) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        try {
+            val major = Regex("Chrome/(\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "131"
+            val full = "$major.0.0.0"
+            val brands = listOf(
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setVersion(major).build(),
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setVersion(major).build(),
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Not-A.Brand").setVersion("99").build()
+            )
+            val fulls = listOf(
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setVersion(full).build(),
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setVersion(full).build(),
+                UserAgentMetadata.BrandVersion.Builder().setBrand("Not-A.Brand").setVersion("99.0.0.0").build()
+            )
+            val android = Regex("Android (\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "14"
+            val model = Regex("Android \\d+; ([^)]+)\\)").find(fp.userAgent)?.groupValues?.get(1)
+                ?: fp.deviceModel
+            val meta = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersionList(fulls)
+                .setPlatform("Android")
+                .setPlatformVersion("$android.0.0")
+                .setArchitecture("arm")
+                .setBitness("64")
+                .setModel(model)
+                .setMobile(true)
+                .setWow64(false)
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(settings, meta)
+        } catch (e: Exception) {
+        }
+    }
+
     // ------------------------------------------------------------------ proxy
 
     /**
@@ -290,8 +495,7 @@ open class WebSlotActivity : AppCompatActivity() {
      * usuario/contraseña) y apunta el proxy del WebView ahí. El proxy de
      * WebView no soporta credenciales: por eso existe el puente.
      */
-    private fun applyProxyAndLoad(p: Profile) {
-        val loadStart = { webView.loadUrl(p.startUrl) }
+    private fun applyProxy(p: Profile, onReady: () -> Unit) {
         val cfg = p.proxy
         val proxySupported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
 
@@ -301,12 +505,14 @@ open class WebSlotActivity : AppCompatActivity() {
                     ProxyController.getInstance().setProxyOverride(
                         ProxyConfig.Builder().addProxyRule("direct://").build(),
                         Executors.newSingleThreadExecutor()
-                    ) { runOnUiThread { loadStart() } }
+                    ) { runOnUiThread { proxyReady = true; onReady() } }
                 } catch (e: Exception) {
-                    loadStart()
+                    proxyReady = true
+                    onReady()
                 }
             } else {
-                loadStart()
+                proxyReady = true
+                onReady()
             }
             return
         }
@@ -320,18 +526,20 @@ open class WebSlotActivity : AppCompatActivity() {
             bridge = b
             if (!proxySupported) {
                 Toast.makeText(this, R.string.proxy_unsupported, Toast.LENGTH_LONG).show()
-                loadStart()
+                proxyReady = true
+                onReady()
                 return
             }
             val rule = "http://127.0.0.1:${b.port}"
             ProxyController.getInstance().setProxyOverride(
                 ProxyConfig.Builder().addProxyRule(rule).build(),
                 Executors.newSingleThreadExecutor()
-            ) { runOnUiThread { loadStart() } }
+            ) { runOnUiThread { proxyReady = true; onReady() } }
         } catch (e: Exception) {
             bridge = null
             Toast.makeText(this, R.string.proxy_error, Toast.LENGTH_LONG).show()
-            loadStart()
+            proxyReady = true
+            onReady()
         }
     }
 
@@ -461,7 +669,7 @@ open class WebSlotActivity : AppCompatActivity() {
         val url = if (lower.startsWith("http://") || lower.startsWith("https://") ||
             lower.startsWith("about:") || lower.startsWith("file:")
         ) raw else "https://$raw"
-        webView.loadUrl(url)
+        startBrowsing(url)
         val imm = getSystemService(InputMethodManager::class.java)
         imm?.hideSoftInputFromWindow(urlBar.windowToken, 0)
         webView.requestFocus()
@@ -472,17 +680,49 @@ open class WebSlotActivity : AppCompatActivity() {
         popup.menu.add(0, 1, 0, getString(R.string.reload))
         popup.menu.add(0, 2, 1, getString(R.string.open_downloads))
         popup.menu.add(0, 3, 2, getString(R.string.wipe_data))
-        popup.menu.add(0, 4, 3, getString(R.string.close_profile))
+        popup.menu.add(0, 5, 3, getString(R.string.history))
+        popup.menu.add(0, 4, 4, getString(R.string.close_profile))
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> webView.reload()
                 2 -> openSystemDownloads()
                 3 -> confirmWipe()
+                5 -> showHistory()
                 4 -> finish()
             }
             true
         }
         popup.show()
+    }
+
+    /**
+     * Historial del perfil: páginas visitadas, en orden. Tocar una entrada
+     * vuelve a ella; el WebView conserva el estado de la página.
+     */
+    private fun showHistory() {
+        val list = try {
+            webView.copyBackForwardList()
+        } catch (e: Exception) {
+            null
+        }
+        if (list == null || list.size == 0) {
+            Toast.makeText(this, R.string.history_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entries = ArrayList<Pair<Int, String>>()
+        for (i in 0 until list.size) {
+            val item = list.getItemAtIndex(i)
+            val title = item.title?.takeIf { it.isNotBlank() } ?: item.url
+            entries.add(i to (title + "\n" + item.url))
+        }
+        val current = list.currentIndex
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.history))
+            .setItems(entries.map { it.second }.toTypedArray()) { _, which ->
+                webView.goBackOrForward(entries[which].first - current)
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 
     private fun openSystemDownloads() {
@@ -516,7 +756,7 @@ open class WebSlotActivity : AppCompatActivity() {
         } catch (e: Exception) {
         }
         Toast.makeText(this, R.string.profile_deleted, Toast.LENGTH_SHORT).show()
-        profile?.let { webView.loadUrl(it.startUrl) }
+        profile?.let { webView.loadUrl(it.startUrl, acceptLanguage()) }
     }
 
     private fun askNotificationPermission() {

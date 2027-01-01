@@ -17,24 +17,29 @@ android {
         applicationId = "com.wrs.multiperfil"
         minSdk = 28
         targetSdk = 34
-        versionCode = 15
-        versionName = "2.3"
+        versionCode = 17
+        versionName = "2.5"
     }
 
     signingConfigs {
         if (keystoreFile.exists()) {
             create("releaseStore") {
                 storeFile = keystoreFile
-                storePassword = "multiperfil2024"
+                storePassword = System.getenv("MP_STORE_PASSWORD") ?: "multiperfil2024"
                 keyAlias = "multiperfil"
-                keyPassword = "multiperfil2024"
+                keyPassword = System.getenv("MP_KEY_PASSWORD") ?: "multiperfil2024"
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (keystoreFile.exists()) {
                 signingConfigs.getByName("releaseStore")
             } else {

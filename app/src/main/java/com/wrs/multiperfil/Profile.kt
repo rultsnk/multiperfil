@@ -33,7 +33,10 @@ data class Fingerprint(
     val deviceModel: String? = null,
     val state: String? = null,
     // País elegido al crear el perfil (perfiles viejos: null).
-    val country: String? = null
+    val country: String? = null,
+    // Ubicación simulada (geolocalización coherente con el país).
+    val geoLat: Double = 0.0,
+    val geoLon: Double = 0.0
 )
 
 /** Proxy del perfil: "http" o "socks5", con autenticación opcional. */
@@ -67,14 +70,21 @@ private fun validTimezone(tz: String?): Boolean {
 
 /** ¿La huella tiene todo lo mínimo como para no romper la app? */
 private fun Fingerprint.isSane(): Boolean =
-    userAgent.isNotBlank() &&
+    userAgent.contains("Mozilla/5.0") &&
+        userAgent.contains("Mobile") &&
+        !userAgent.contains("wv") &&
         locale.isNotBlank() &&
-        languages.isNotEmpty() &&
-        languages.none { it.isBlank() } &&
-        screenW > 0 && screenH > 0 && dpr > 0.0 &&
-        hardwareConcurrency > 0 && deviceMemory > 0 &&
-        maxTouchPoints >= 0 &&
-        validTimezone(timezone)
+        languages.isNotEmpty() && languages.first() == locale &&
+        screenW in 200..2000 && screenH in 200..4000 &&
+        dpr >= 1.0 && dpr <= 5.0 &&
+        timezone.isNotBlank() &&
+        webglVendor.isNotBlank() && webglRenderer.isNotBlank() &&
+        hardwareConcurrency in 1..64 &&
+        deviceMemory in 1..32 &&
+        maxTouchPoints in 1..10 &&
+        canvasSeed > 0 &&
+        geoLat in -90.0..90.0 && geoLon in -180.0..180.0 &&
+        !(geoLat == 0.0 && geoLon == 0.0)
 
 object ProfileStore {
     private lateinit var file: File
@@ -105,6 +115,7 @@ object ProfileStore {
             val arr = JsonParser.parseString(text).asJsonArray
             arr.mapNotNull { repairProfile(it as? JsonObject) }.toMutableList()
         } catch (e: Exception) {
+            try { file.renameTo(File(file.parentFile, file.name + ".corrupt")) } catch (e2: Exception) {}
             mutableListOf()
         }
     }
@@ -206,31 +217,22 @@ object ProfileStore {
             deviceBrand = fp.deviceBrand?.takeIf { it.isNotBlank() } ?: fresh.deviceBrand,
             deviceModel = fp.deviceModel?.takeIf { it.isNotBlank() } ?: fresh.deviceModel,
             blockWebRtc = fp.blockWebRtc,
-            canvasSeed = fp.canvasSeed.takeIf { it != 0 } ?: fresh.canvasSeed
+            canvasSeed = fp.canvasSeed.takeIf { it != 0 } ?: fresh.canvasSeed,
+            geoLat = fp.geoLat.takeIf { it != 0.0 } ?: fresh.geoLat,
+            geoLon = fp.geoLon.takeIf { it != 0.0 } ?: fresh.geoLon
         )
     }
 
     /** Huella nueva con los valores reales del dispositivo actual. */
     private fun regenerateFingerprint(country: String? = null): Fingerprint {
-        val ctx = appContext
-        if (ctx != null) {
+        val ctx = appContext ?: return FingerprintGenerator.fallback()
+        return try {
             val dm = ctx.resources.displayMetrics
-            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val mi = ActivityManager.MemoryInfo()
-            var ram = 3L * 1024 * 1024 * 1024
-            if (am != null) {
-                am.getMemoryInfo(mi)
-                if (mi.totalMem > 0) ram = mi.totalMem
-            }
-            val realUa = try {
-                WebSettings.getDefaultUserAgent(ctx)
-            } catch (e: Exception) {
-                ""
-            }
             val density = dm.density.takeIf { it > 0f } ?: 1f
-            return FingerprintGenerator.generate(
+            val ram = Runtime.getRuntime().maxMemory().coerceAtLeast(1L)
+            FingerprintGenerator.generate(
                 blockWebRtc = true,
-                realUserAgent = realUa,
+                realUserAgent = WebSettings.getDefaultUserAgent(ctx),
                 screenW = (dm.widthPixels / density).toInt().coerceAtLeast(1),
                 screenH = (dm.heightPixels / density).toInt().coerceAtLeast(1),
                 dpr = density.toDouble(),
@@ -238,8 +240,9 @@ object ProfileStore {
                 realRamBytes = ram,
                 country = country
             )
+        } catch (e: Exception) {
+            FingerprintGenerator.fallback()
         }
-        return FingerprintGenerator.fallback()
     }
 }
 

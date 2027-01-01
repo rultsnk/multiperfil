@@ -6,6 +6,13 @@
     <!-- Progreso de descargas (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android 11+ (API 30): permiso para "ver" si Proton Mail o Gmail están
+         instalados (guía HOME y cartel recordatorio de la pantalla principal) -->
+    <queries>
+        <package android:name="ch.protonmail.android" />
+        <package android:name="com.google.android.gm" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

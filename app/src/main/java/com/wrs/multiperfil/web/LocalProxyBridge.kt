@@ -29,7 +29,7 @@ class LocalProxyBridge(
     val port: Int get() = server?.localPort ?: -1
 
     fun start() {
-        server = ServerSocket(0, 64, InetAddress.getLoopbackAddress())
+        server = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
         running.set(true)
         Thread {
             while (running.get()) {
@@ -65,8 +65,17 @@ class LocalProxyBridge(
 
             if (parts[0].equals("CONNECT", true)) {
                 val target = parts[1]
-                val host = target.substringBefore(":")
-                val port = target.substringAfter(":", "443").toIntOrNull() ?: 443
+                val host: String
+                val port: Int
+                if (target.startsWith("[")) {
+                    val end = target.indexOf(']')
+                    if (end < 0) return close(client)
+                    host = target.substring(1, end)
+                    port = target.substring(end + 1).removePrefix(":").toIntOrNull() ?: 443
+                } else {
+                    host = target.substringBefore(":")
+                    port = target.substringAfter(":", "443").toIntOrNull() ?: 443
+                }
                 val upstream = connectUpstream(host, port) ?: return respond502(client)
                 respond200(client)
                 upstream.getOutputStream().apply {
@@ -175,9 +184,10 @@ class LocalProxyBridge(
     }
 
     private fun httpConnect(sock: Socket, host: String, port: Int): Boolean {
+        val authority = if (host.contains(':')) "[$host]:$port" else "$host:$port"
         val req = buildString {
-            append("CONNECT $host:$port HTTP/1.1\r\n")
-            append("Host: $host:$port\r\n")
+            append("CONNECT $authority HTTP/1.1\r\n")
+            append("Host: $authority\r\n")
             if (user.isNotEmpty() || pass.isNotEmpty()) {
                 val token = Base64.getEncoder()
                     .encodeToString("$user:$pass".toByteArray(Charsets.UTF_8))

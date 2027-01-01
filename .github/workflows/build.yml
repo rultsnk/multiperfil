@@ -37,9 +37,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh label create build-failed --color d73a4a --force || true
 
-      - name: Asegurar keystore de firma
+      - name: Restaurar keystore de firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f keystore/multiperfil.jks ]; then
+          mkdir -p keystore
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > keystore/multiperfil.jks
+          elif [ ! -f keystore/multiperfil.jks ]; then
             mkdir -p keystore
             keytool -genkeypair -v \
               -keystore keystore/multiperfil.jks \
@@ -54,6 +59,9 @@ jobs:
           fi
 
       - name: Compilar APK
+        env:
+          MP_STORE_PASSWORD: ${{ secrets.MP_STORE_PASSWORD }}
+          MP_KEY_PASSWORD: ${{ secrets.MP_KEY_PASSWORD }}
         run: |
           set -o pipefail
           gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
@@ -92,19 +100,22 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.3.${{ github.run_number }}
-          name: MultiPerfil v2.3 (build ${{ github.run_number }})
+          tag_name: v2.5.${{ github.run_number }}
+          name: MultiPerfil v2.5 (build ${{ github.run_number }})
           body: |
-            APK corregido. Novedades de esta versión:
+            Novedades de esta versión:
 
-            - Perfiles estables: cada cuenta con su propio dispositivo simulado
-              (cookies, storage y caché aislados por proceso).
-            - Proxy del país de cada filial con usuario/contraseña (HTTP y SOCKS5),
-              incluidas las descargas: salen por el mismo proxy y con las mismas
-              cookies del perfil.
-            - Descargas arregladas: mp4 de clientes, PDF de etiquetas y documentos
-              se guardan en Descargas con notificación de progreso.
-            - Subida de fotos de producto (galería o cámara) desde el mismo perfil.
+            - Vuelve la GUÍA de pasos en cada perfil: Ir a Proton, Abrir GMAIL
+              y Comenzar, con redireccionamiento a esas aplicaciones.
+            - Cartel recordatorio al tocar "+" (borrar caché de Proton) y notas
+              flotantes también en la pantalla principal.
+            - Los enlaces a otras apps (intent://, whatsapp:, mailto:, apps de
+              mercado) abren la aplicación externa correspondiente.
+            - Historial del perfil en el menú.
+            - Huella mejorada: geolocalización coherente con el país, GPU y
+              modelo de celular emparejados, más de 100 países y UA-CH
+              (userAgentData) alineado con el User-Agent.
+            - Descargas y subidas de archivos por el proxy del perfil.
 
             Instalá este release.apk encima de la versión anterior: está firmado
             con la misma clave, así conserva tus perfiles.

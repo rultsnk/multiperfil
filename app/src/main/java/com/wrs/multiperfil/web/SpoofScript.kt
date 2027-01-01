@@ -1,348 +1,459 @@
 package com.wrs.multiperfil.web
 
 import com.wrs.multiperfil.Profile
-import java.util.TimeZone
 
-/**
- * Construye el JS que sobrescribe la huella digital dentro de cada página.
- * Reglas anti-detección (lo que desarmaba a Yandex/Cloudflare/Turnstile):
- * 1. Las propiedades se definen en los PROTOTIPOS (Navigator.prototype),
- *    no en las instancias: hasOwnProperty() queda limpio como en Chrome real.
- * 2. El idioma se finge en TODAS las APIs Intl y en Date/Number/String,
- *    no solo en navigator.language: la coherencia interna es clave.
- * 3. Pantalla, devicePixelRatio, UA, GPU y núcleos son los REALES del
- *    dispositivo: valores reales jamás contradicen a innerWidth ni a las
- *    capacidades del motor (fingirlos era la principal señal de bot).
- * 4. Se sigue fingiendo por perfil: zona horaria, idioma, ruido de canvas
- *    y ruido de audio (cada perfil suena distinto).
- * 5. TODA función parcheada responde toString() con "[native code]" y su
- *    nombre real: Intl.DateTimeFormat.toString() ya no delata el parche.
- * 6. La zona horaria del perfil se aplica también a getHours/getDate/getDay
- *    y a Date.toString()/toLocaleString(): ninguna API puede contradecir
- *    a otra (la contradicción interna era lo que prendía las alarmas).
- * 7. WebRTC no se borra (borrarlo es señal clásica de bot): se deja el
- *    constructor real pero sin servidores ICE, así no se puede descubrir
- *    la IP pública y parece una red corporativa restringida.
- * 8. Los getters del prototipo NO llevan setter (Chrome real tampoco lo
- *    tiene) y las fechas inválidas devuelven "Invalid Date" / NaN, igual
- *    que el motor: nada se comporta distinto a lo esperado.
- */
 object SpoofScript {
-
-    fun build(profile: Profile): String {
-        val fp = profile.fingerprint
-        val offsetMin = TimeZone.getTimeZone(fp.timezone)
-            .getOffset(System.currentTimeMillis()) / 60000
-        val langs = fp.languages.joinToString(",") { "\"$it\"" }
-        val webRtcBlock = if (fp.blockWebRtc) {
-            """
-            try {
-              // NO se borra RTCPeerConnection (typeof undefined es señal
-              // clásica de bot). Se deja el constructor real, pero sin
-              // servidores ICE: sin STUN/TURN la página no puede descubrir
-              // la IP pública; para el sitio parece una red corporativa
-              // o móvil restringida (algo común y verosímil).
-              var OrigRTC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-              if (OrigRTC) {
-                var StripRTC = function(cfg, constraints){
-                  cfg = Object.assign({}, cfg || {});
-                  cfg.iceServers = [];
-                  return new OrigRTC(cfg, constraints);
-                };
-                StripRTC.prototype = OrigRTC.prototype;
-                window.RTCPeerConnection = native(StripRTC, 'RTCPeerConnection');
-                if (window.webkitRTCPeerConnection) {
-                  window.webkitRTCPeerConnection = window.RTCPeerConnection;
-                }
-                var origSetCfg = OrigRTC.prototype.setConfiguration;
-                if (origSetCfg) {
-                  OrigRTC.prototype.setConfiguration = native(function(cfg2){
-                    cfg2 = Object.assign({}, cfg2 || {});
-                    cfg2.iceServers = [];
-                    return origSetCfg.call(this, cfg2);
-                  }, 'setConfiguration');
-                }
-              }
-            } catch (e) {}
-            """.trimIndent()
-        } else ""
-
-        return """
-        (function(){
-          if (window.__mpSpoofer) { return; }
-          // No enumerable: los escáneres de propiedades de window no lo ven.
-          Object.defineProperty(window, '__mpSpoofer',
-            { value: true, writable: false, enumerable: false });
-          // ---- Máscara "código nativo" ----
-          // Toda función que parchea este script responde toString() con
-          // "[native code]" y con su nombre real, igual que una del motor.
-          // Sin esto, un simple Intl.DateTimeFormat.toString() delataba
-          // el parche completo (mostraba el código fuente del wrapper).
-          var nativeNames = new WeakMap();
-          var origFTS = Function.prototype.toString;
-          var maskedFTS = function(){
-            var n = nativeNames.get(this);
-            if (n) { return 'function ' + n + '() { [native code] }'; }
-            return origFTS.call(this);
-          };
-          nativeNames.set(maskedFTS, 'toString');
-          Function.prototype.toString = maskedFTS;
-          var native = function(fn, name){
-            try {
-              Object.defineProperty(fn, 'name', { value: name, configurable: true });
-            } catch (e) {}
-            try { nativeNames.set(fn, name); } catch (e) {}
-            return fn;
-          };
-          // Definir en el PROTOTIPO (como Chrome real), no en la instancia:
-          // navigator.hasOwnProperty('language') sigue dando false.
-          // Sin setter, igual que el motor: asignar no cambia el valor.
-          var defProto = function(proto, prop, value){
-            try {
-              Object.defineProperty(proto, prop, {
-                get: native(function(){ return value; }, 'get ' + prop),
-                configurable: true,
-                enumerable: true
-              });
-            } catch (e) {}
-          };
-          // platform NO se finge: el valor real del WebView ya es el correcto
-          // (fingirlo podía contradecir al dispositivo en CPUs armv7).
-          defProto(Navigator.prototype, 'language', ${js(fp.locale)});
-          defProto(Navigator.prototype, 'languages', Object.freeze([${langs}]));
-          defProto(Navigator.prototype, 'hardwareConcurrency', ${fp.hardwareConcurrency});
-          defProto(Navigator.prototype, 'deviceMemory', ${fp.deviceMemory});
-          defProto(Navigator.prototype, 'maxTouchPoints', ${fp.maxTouchPoints});
-          // Pantalla, devicePixelRatio, UA y GPU: valores REALES del
-          // dispositivo. Fingirlos contradecía a innerWidth y al motor.
-
-          // ---- Canvas: ruido determinista por perfil ----
-          // La MISMA semilla arranca en cada llamada: el mismo canvas da
-          // siempre el mismo resultado (huella estable), pero toDataURL,
-          // toBlob e getImageData aplican el mismo ruido (coherentes
-          // entre sí: antes toBlob no existía y getImageData usaba otro
-          // patrón, dos contradicciones fáciles de detectar).
-          try {
-            var origTDU = HTMLCanvasElement.prototype.toDataURL;
-            var origTB = HTMLCanvasElement.prototype.toBlob;
-            var origGID = CanvasRenderingContext2D.prototype.getImageData;
-            var noise = function(data){
-              var s = ${fp.canvasSeed};
-              for (var i = 0; i < data.length; i += 4) {
-                s = (s * 1103515245 + 12345) % 2147483648;
-                data[i] = (data[i] + (((s >> 16) % 8) - 4)) & 255;
-              }
-            };
-            var noisedCopy = function(src){
-              var c = document.createElement('canvas');
-              c.width = src.width || 1; c.height = src.height || 1;
-              var x = c.getContext('2d');
-              x.drawImage(src, 0, 0);
-              var d = origGID.call(x, 0, 0, c.width, c.height);
-              noise(d.data);
-              x.putImageData(d, 0, 0);
-              return c;
-            };
-            HTMLCanvasElement.prototype.toDataURL = native(function(){
-              try { return origTDU.apply(noisedCopy(this), arguments); }
-              catch (e) { return origTDU.apply(this, arguments); }
-            }, 'toDataURL');
-            if (origTB) {
-              HTMLCanvasElement.prototype.toBlob = native(function(){
-                try { return origTB.apply(noisedCopy(this), arguments); }
-                catch (e) { return origTB.apply(this, arguments); }
-              }, 'toBlob');
-            }
-            CanvasRenderingContext2D.prototype.getImageData = native(function(){
-              var d = origGID.apply(this, arguments);
-              try { noise(d.data); } catch (e) {}
-              return d;
-            }, 'getImageData');
-          } catch (e) {}
-
-          // ---- WebGL: GPU REAL del dispositivo ----
-          // Ya no se finge vendor/renderer: la GPU real es siempre coherente
-          // con el modelo del UA y con el rendimiento observado por la página.
-
-          // ---- Zona horaria + IDIOMA COMPLETO ----
-          // El locale del perfil se aplica a TODAS las APIs Intl, a los
-          // getters locales de Date y a toString/toLocaleString de
-          // Date/Number/String. La zona horaria del perfil se aplica a
-          // getTimezoneOffset, a los getters locales (getHours, getDate...)
-          // y a toString/toDateString/toTimeString. Ninguna API puede
-          // contradecir a otra: la coherencia interna es todo.
-          try {
-            var loc = ${js(fp.locale)};
-            var tz = ${js(fp.timezone)};
-            var javaOff = $offsetMin;   // lo que dice Java (oeste negativo)
-            var jsOff = -javaOff;        // lo que DEBE devolver getTimezoneOffset()
-            var ao = Math.abs(jsOff);
-            var gmtStr = 'GMT' + (jsOff >= 0 ? '-' : '+') +
-              ('0' + Math.floor(ao / 60)).slice(-2) + ('0' + (ao % 60)).slice(-2);
-
-            // Fecha desplazada: sus getters UTC dan la hora LOCAL DEL PERFIL.
-            var shifted = function(d){ return new Date(d.getTime() + javaOff * 60000); };
-            var valid = function(d){ return !isNaN(d.getTime()); };
-            var DW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-            var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-            var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
-
-            var origTZO = Date.prototype.getTimezoneOffset;
-            Date.prototype.getTimezoneOffset = native(function(){
-              if (!valid(this)) { return origTZO.call(this); }
-              return jsOff;
-            }, 'getTimezoneOffset');
-
-            // Getters de hora local: leen la fecha desplazada con getters
-            // UTC, así devuelven la hora del perfil y no la real del celu.
-            var patchGetter = function(name, utcName){
-              var orig = Date.prototype[utcName];
-              Date.prototype[name] = native(function(){
-                return orig.call(shifted(this));
-              }, name);
-            };
-            patchGetter('getDate', 'getUTCDate');
-            patchGetter('getDay', 'getUTCDay');
-            patchGetter('getFullYear', 'getUTCFullYear');
-            patchGetter('getHours', 'getUTCHours');
-            patchGetter('getMilliseconds', 'getUTCMilliseconds');
-            patchGetter('getMinutes', 'getUTCMinutes');
-            patchGetter('getMonth', 'getUTCMonth');
-            patchGetter('getSeconds', 'getUTCSeconds');
-            // getYear() = año - 1900, igual que el motor.
-            var origGY = Date.prototype.getUTCFullYear;
-            Date.prototype.getYear = native(function(){
-              return origGY.call(shifted(this)) - 1900;
-            }, 'getYear');
-
-            // toString/toDateString/toTimeString con la zona del perfil
-            // (antes mostraban la zona REAL del dispositivo).
-            Date.prototype.toString = native(function(){
-              if (!valid(this)) { return 'Invalid Date'; }
-              var s = shifted(this);
-              return DW[s.getUTCDay()] + ' ' + MO[s.getUTCMonth()] + ' ' +
-                s.getUTCDate() + ' ' + s.getUTCFullYear() + ' ' +
-                p2(s.getUTCHours()) + ':' + p2(s.getUTCMinutes()) + ':' +
-                p2(s.getUTCSeconds()) + ' ' + gmtStr + ' (' + tz + ')';
-            }, 'toString');
-            Date.prototype.toDateString = native(function(){
-              if (!valid(this)) { return 'Invalid Date'; }
-              var s = shifted(this);
-              return DW[s.getUTCDay()] + ' ' + MO[s.getUTCMonth()] + ' ' +
-                s.getUTCDate() + ' ' + s.getUTCFullYear();
-            }, 'toDateString');
-            Date.prototype.toTimeString = native(function(){
-              if (!valid(this)) { return 'Invalid Date'; }
-              var s = shifted(this);
-              return p2(s.getUTCHours()) + ':' + p2(s.getUTCMinutes()) + ':' +
-                p2(s.getUTCSeconds()) + ' ' + gmtStr + ' (' + tz + ')';
-            }, 'toTimeString');
-
-            // DateTimeFormat: locale del perfil + zona horaria del perfil.
-            var OrigDTF = Intl.DateTimeFormat;
-            var PatchedDTF = function(locales, opts){
-              if (locales === undefined || locales === null) { locales = [loc]; }
-              opts = Object.assign({}, opts);
-              if (opts.timeZone === undefined) { opts.timeZone = tz; }
-              return new OrigDTF(locales, opts);
-            };
-            PatchedDTF.prototype = OrigDTF.prototype;
-            PatchedDTF.supportedLocalesOf = native(function(){
-              return OrigDTF.supportedLocalesOf.apply(OrigDTF, arguments);
-            }, 'supportedLocalesOf');
-            Intl.DateTimeFormat = native(PatchedDTF, 'DateTimeFormat');
-            try { PatchedDTF.prototype.constructor = PatchedDTF; } catch (e) {}
-
-            // El resto de las APIs Intl: mismo locale del perfil por defecto.
-            var patchIntl = function(name){
-              try {
-                var Orig = Intl[name];
-                if (!Orig) { return; }
-                var Patched = function(locales, opts){
-                  if (locales === undefined || locales === null) {
-                    return new Orig([loc], opts);
-                  }
-                  return new Orig(locales, opts);
-                };
-                Patched.prototype = Orig.prototype;
-                Patched.supportedLocalesOf = native(function(){
-                  return Orig.supportedLocalesOf.apply(Orig, arguments);
-                }, 'supportedLocalesOf');
-                Intl[name] = native(Patched, name);
-                try { Patched.prototype.constructor = Patched; } catch (e) {}
-              } catch (e) {}
-            };
-            ['NumberFormat','Collator','PluralRules',
-             'RelativeTimeFormat','ListFormat','Segmenter',
-             'DisplayNames','DurationFormat'].forEach(patchIntl);
-
-            // Date/Number/String también hablan el idioma del perfil, y los
-            // toLocale* de Date usan SIEMPRE la zona del perfil (antes
-            // formateaban con la zona real: misma hora, dos resultados).
-            var withTz = function(o){
-              var opts = Object.assign({}, o);
-              if (opts.timeZone === undefined) { opts.timeZone = tz; }
-              return opts;
-            };
-            var dTLS = Date.prototype.toLocaleString;
-            Date.prototype.toLocaleString = native(function(l, o){
-              return dTLS.call(this, (l === undefined || l === null) ? [loc] : l, withTz(o));
-            }, 'toLocaleString');
-            var dTLDS = Date.prototype.toLocaleDateString;
-            Date.prototype.toLocaleDateString = native(function(l, o){
-              return dTLDS.call(this, (l === undefined || l === null) ? [loc] : l, withTz(o));
-            }, 'toLocaleDateString');
-            var dTLTS = Date.prototype.toLocaleTimeString;
-            Date.prototype.toLocaleTimeString = native(function(l, o){
-              return dTLTS.call(this, (l === undefined || l === null) ? [loc] : l, withTz(o));
-            }, 'toLocaleTimeString');
-            var nTLS = Number.prototype.toLocaleString;
-            Number.prototype.toLocaleString = native(function(l, o){
-              return nTLS.call(this, (l === undefined || l === null) ? [loc] : l, o);
-            }, 'toLocaleString');
-            var sLC = String.prototype.localeCompare;
-            String.prototype.localeCompare = native(function(s, l, o){
-              return sLC.call(this, s, (l === undefined || l === null) ? [loc] : l, o);
-            }, 'localeCompare');
-            var sTLLC = String.prototype.toLocaleLowerCase;
-            String.prototype.toLocaleLowerCase = native(function(l){
-              return sTLLC.call(this, (l === undefined || l === null) ? [loc] : l);
-            }, 'toLocaleLowerCase');
-            var sTLUC = String.prototype.toLocaleUpperCase;
-            String.prototype.toLocaleUpperCase = native(function(l){
-              return sTLUC.call(this, (l === undefined || l === null) ? [loc] : l);
-            }, 'toLocaleUpperCase');
-          } catch (e) {}
-
-          // ---- AudioContext: ruido mínimo, UNA sola vez por buffer ----
-          // Si se sumara ruido en cada llamada a getChannelData, la huella
-          // cambiaría dentro de la misma página: eso es señal de manipulación.
-          try {
-            var origGCD = AudioBuffer.prototype.getChannelData;
-            var noised = new WeakSet();
-            AudioBuffer.prototype.getChannelData = native(function(ch){
-              var d = origGCD.apply(this, arguments);
-              try {
-                if (!noised.has(this)) {
-                  noised.add(this);
-                  var s = ${fp.canvasSeed};
-                  s = (s * 1103515245 + 12345) % 2147483648;
-                  if (d.length > 0) {
-                    d[0] = d[0] + ((((s >> 16) % 100) / 100) * 2e-7) - 1e-7;
-                  }
-                }
-              } catch (e) {}
-              return d;
-            }, 'getChannelData');
-          } catch (e) {}
-
-          // ---- WebRTC ----
-          $webRtcBlock
-        })();
-        """.trimIndent()
-    }
 
     private fun js(s: String): String =
         "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
-            .replace("\n", "\\n").replace("\r", "") + "\""
+            .replace("\n", "\\n").replace("\r", "")
+            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + "\""
+
+    fun build(profile: Profile): String {
+        val fp = profile.fingerprint
+        val langs = fp.languages.joinToString(",") { js(it) }
+        val chromeMajor = Regex("Chrome/(\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "131"
+        val androidVer = Regex("Android (\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "14"
+        val model = Regex("Android \\d+; ([^)]+)\\)").find(fp.userAgent)?.groupValues?.get(1)
+            ?: fp.deviceModel
+        val rtc = if (fp.blockWebRtc) {
+            "try { window.RTCPeerConnection = undefined; window.webkitRTCPeerConnection = undefined; } catch (e) {}"
+        } else ""
+
+        return """
+(function () {
+  'use strict';
+  var UA = ${js(fp.userAgent)};
+  var LOCALE = ${js(fp.locale)};
+  var LANGS = [$langs];
+  var TZ = ${js(fp.timezone)};
+  var GEO_LAT = ${fp.geoLat};
+  var GEO_LON = ${fp.geoLon};
+  var VENDOR = ${js(fp.webglVendor)};
+  var RENDERER = ${js(fp.webglRenderer)};
+  var SW = ${fp.screenW};
+  var SH = ${fp.screenH};
+  var DPR = ${fp.dpr};
+  var CORES = ${fp.hardwareConcurrency};
+  var MEM = ${fp.deviceMemory};
+  var TOUCH = ${fp.maxTouchPoints};
+  var SEED = ${fp.canvasSeed};
+  var CM = '${chromeMajor}';
+  var UF = '${chromeMajor}.0.0.0';
+  var AV = '${androidVer}';
+  var MODEL = ${js(model)};
+
+  var origToString = Function.prototype.toString;
+  var fakeMap = new WeakMap();
+  function native(fn, name) {
+    try { fakeMap.set(fn, 'function ' + name + '() { [native code] }'); } catch (e) {}
+    return fn;
+  }
+  Function.prototype.toString = native(function () {
+    var s = fakeMap.get(this);
+    return s ? s : origToString.call(this);
+  }, 'toString');
+
+  function defProto(obj, prop, value) {
+    if (!obj) return;
+    try {
+      Object.defineProperty(obj, prop, {
+        get: native(function () { return value; }, 'get ' + prop),
+        set: undefined,
+        configurable: true,
+        enumerable: true
+      });
+    } catch (e) {
+      try { obj[prop] = value; } catch (e2) {}
+    }
+  }
+
+  // ---- Navigator ----
+  defProto(Navigator.prototype, 'userAgent', UA);
+  defProto(Navigator.prototype, 'appVersion', UA.replace(/^Mozilla\//, ''));
+  defProto(Navigator.prototype, 'platform', 'Linux armv8l');
+  defProto(Navigator.prototype, 'vendor', 'Google Inc.');
+  defProto(Navigator.prototype, 'language', LOCALE);
+  defProto(Navigator.prototype, 'languages', Object.freeze(LANGS.slice()));
+  defProto(Navigator.prototype, 'hardwareConcurrency', CORES);
+  defProto(Navigator.prototype, 'deviceMemory', MEM);
+  defProto(Navigator.prototype, 'maxTouchPoints', TOUCH);
+  defProto(Navigator.prototype, 'webdriver', false);
+  defProto(Navigator.prototype, 'pdfViewerEnabled', true);
+
+  // ---- UA-CH ----
+  try {
+    var brands = Object.freeze([
+      Object.freeze({ brand: 'Chromium', version: CM }),
+      Object.freeze({ brand: 'Google Chrome', version: CM }),
+      Object.freeze({ brand: 'Not-A.Brand', version: '99' })
+    ]);
+    var fulls = Object.freeze([
+      Object.freeze({ brand: 'Chromium', version: UF }),
+      Object.freeze({ brand: 'Google Chrome', version: UF }),
+      Object.freeze({ brand: 'Not-A.Brand', version: '99.0.0.0' })
+    ]);
+    var highEntropy = function () {
+      return Promise.resolve({
+        architecture: 'arm',
+        bitness: '64',
+        brands: brands,
+        fullVersionList: fulls,
+        mobile: true,
+        model: MODEL,
+        platform: 'Android',
+        platformVersion: AV + '.0.0',
+        uaFullVersion: UF,
+        wow64: false
+      });
+    };
+    var uaProto = (window.NavigatorUAData && NavigatorUAData.prototype) || null;
+    if (uaProto) {
+      defProto(uaProto, 'brands', brands);
+      defProto(uaProto, 'mobile', true);
+      defProto(uaProto, 'platform', 'Android');
+      uaProto.getHighEntropyValues = native(highEntropy, 'getHighEntropyValues');
+    }
+    if (!navigator.userAgentData) {
+      defProto(Navigator.prototype, 'userAgentData', Object.freeze({
+        brands: brands,
+        mobile: true,
+        platform: 'Android',
+        getHighEntropyValues: native(highEntropy, 'getHighEntropyValues')
+      }));
+    }
+  } catch (e) {}
+
+  // ---- Pantalla ----
+  try {
+    defProto(window.screen, 'width', SW);
+    defProto(window.screen, 'height', SH);
+    defProto(window.screen, 'availWidth', SW);
+    defProto(window.screen, 'availHeight', SH);
+    defProto(window.screen, 'availLeft', 0);
+    defProto(window.screen, 'availTop', 0);
+    defProto(window.screen, 'colorDepth', 24);
+    defProto(window.screen, 'pixelDepth', 24);
+    defProto(window, 'devicePixelRatio', DPR);
+    defProto(window, 'outerWidth', SW);
+    defProto(window, 'outerHeight', SH);
+    defProto(window, 'screenX', 0);
+    defProto(window, 'screenY', 0);
+  } catch (e) {}
+
+  // ---- WebGL: GPU del modelo elegido ----
+  try {
+    var patchGetParam = function (proto) {
+      if (!proto || !proto.getParameter) return;
+      var orig = proto.getParameter;
+      proto.getParameter = native(function (p) {
+        if (p === 0x9245) return VENDOR;
+        if (p === 0x9246) return RENDERER;
+        return orig.apply(this, arguments);
+      }, 'getParameter');
+    };
+    patchGetParam(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+    patchGetParam(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+  } catch (e) {}
+
+  // ---- Canvas: ruido determinístico por perfil ----
+  try {
+    var prng = (function (seed) {
+      var s = seed >>> 0;
+      return function () {
+        s = (s + 0x6D2B79F5) >>> 0;
+        var t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    })(SEED);
+
+    var pxNoise = function (x, y) {
+      var s = ((x * 73856093) ^ (y * 19349663) ^ SEED) | 0;
+      s = Math.imul(s ^ (s >>> 13), 1274126177) | 0;
+      return ((s ^ (s >>> 16)) & 1) ? 1 : -1;
+    };
+
+    var origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = native(function () {
+      var img = origGetImageData.apply(this, arguments);
+      try {
+        var d = img.data, w = img.width;
+        for (var i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          var p = i / 4, x = p % w, y = (p / w) | 0;
+          var n = pxNoise(x, y);
+          d[i] = Math.max(0, Math.min(255, d[i] + n));
+          d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+          d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+        }
+      } catch (e) {}
+      return img;
+    }, 'getImageData');
+
+    var noised = new WeakSet();
+    var addNoise = function (canvas) {
+      try {
+        if (!canvas || noised.has(canvas)) return;
+        var w = canvas.width, h = canvas.height;
+        if (!w || !h) return;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        noised.add(canvas);
+        var img = origGetImageData.call(ctx, 0, 0, w, h);
+        var d = img.data;
+        for (var i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          var p = i / 4, x = p % w, y = (p / w) | 0;
+          var n = pxNoise(x, y);
+          d[i] = Math.max(0, Math.min(255, d[i] + n));
+          d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+          d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+        }
+        ctx.putImageData(img, 0, 0);
+      } catch (e) {}
+    };
+
+    var origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = native(function () {
+      addNoise(this);
+      return origToDataURL.apply(this, arguments);
+    }, 'toDataURL');
+    if (HTMLCanvasElement.prototype.toBlob) {
+      var origToBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = native(function () {
+        addNoise(this);
+        return origToBlob.apply(this, arguments);
+      }, 'toBlob');
+    }
+  } catch (e) {}
+
+  // ---- AudioContext: offset determinístico ----
+  try {
+    if (window.AnalyserNode) {
+      var origFloat = AnalyserNode.prototype.getFloatFrequencyData;
+      AnalyserNode.prototype.getFloatFrequencyData = native(function (arr) {
+        origFloat.apply(this, arguments);
+        try {
+          for (var i = 0; i < arr.length; i++) arr[i] = arr[i] + (prng() - 0.5) * 0.0002;
+        } catch (e) {}
+      }, 'getFloatFrequencyData');
+      var origByte = AnalyserNode.prototype.getByteFrequencyData;
+      AnalyserNode.prototype.getByteFrequencyData = native(function (arr) {
+        origByte.apply(this, arguments);
+        try {
+          for (var i = 0; i < arr.length; i++) {
+            arr[i] = Math.max(0, Math.min(255, arr[i] + ((prng() < 0.5) ? -1 : 1)));
+          }
+        } catch (e) {}
+      }, 'getByteFrequencyData');
+    }
+  } catch (e) {}
+
+  // ---- Zona horaria real (respeta DST) ----
+  try {
+    var OrigDTF = Intl.DateTimeFormat;
+    var tzFmt = new OrigDTF('en-US', {
+      timeZone: TZ, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    var nameFmt = new OrigDTF('en-US', { timeZone: TZ, timeZoneName: 'long' });
+    var locFmt = new OrigDTF(LOCALE, { timeZone: TZ });
+
+    var offsetMs = function (d) {
+      try {
+        var p = {};
+        tzFmt.formatToParts(d).forEach(function (x) { if (x.type !== 'literal') p[x.type] = x.value; });
+        var asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+        return asUTC - (d.getTime() - d.getMilliseconds());
+      } catch (e) { return 0; }
+    };
+    var tzName = function (d) {
+      try {
+        var p = nameFmt.formatToParts(d);
+        for (var i = 0; i < p.length; i++) if (p[i].type === 'timeZoneName') return p[i].value;
+      } catch (e) {}
+      return 'GMT';
+    };
+    var gmtStr = function (d) {
+      var total = Math.round(offsetMs(d) / 60000);
+      var sign = total >= 0 ? '+' : '-';
+      var a = Math.abs(total);
+      return 'GMT' + sign + ('0' + Math.floor(a / 60)).slice(-2) + ('0' + (a % 60)).slice(-2);
+    };
+    var shifted = function (d) { return new Date(d.getTime() + offsetMs(d)); };
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    var origTZO = Date.prototype.getTimezoneOffset;
+    Date.prototype.getTimezoneOffset = native(function () {
+      if (isNaN(this.getTime())) return origTZO.call(this);
+      return -Math.round(offsetMs(this) / 60000);
+    }, 'getTimezoneOffset');
+
+    Date.prototype.toString = native(function () {
+      if (isNaN(this.getTime())) return 'Invalid Date';
+      var d = shifted(this);
+      return DAYS[d.getUTCDay()] + ' ' + MONTHS[d.getUTCMonth()] + ' ' + pad(d.getUTCDate()) + ' ' +
+        d.getUTCFullYear() + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' +
+        pad(d.getUTCSeconds()) + ' ' + gmtStr(this) + ' (' + tzName(this) + ')';
+    }, 'toString');
+
+    Date.prototype.toDateString = native(function () {
+      if (isNaN(this.getTime())) return 'Invalid Date';
+      var d = shifted(this);
+      return DAYS[d.getUTCDay()] + ' ' + MONTHS[d.getUTCMonth()] + ' ' + pad(d.getUTCDate()) + ' ' +
+        d.getUTCFullYear();
+    }, 'toDateString');
+
+    Date.prototype.toTimeString = native(function () {
+      if (isNaN(this.getTime())) return 'Invalid Date';
+      var d = shifted(this);
+      return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) +
+        ' ' + gmtStr(this) + ' (' + tzName(this) + ')';
+    }, 'toTimeString');
+
+    Date.prototype.toLocaleString = native(function () { return locFmt.format(this); }, 'toLocaleString');
+    Date.prototype.toLocaleDateString = native(function () {
+      return locFmt.format(this).split(',')[0];
+    }, 'toLocaleDateString');
+    Date.prototype.toLocaleTimeString = native(function () {
+      var parts = locFmt.format(this).split(',');
+      return parts.length > 1 ? parts[1].trim() : locFmt.format(this);
+    }, 'toLocaleTimeString');
+
+    var origResolved = OrigDTF.prototype.resolvedOptions;
+    OrigDTF.prototype.resolvedOptions = native(function () {
+      var o = origResolved.call(this);
+      try { o.timeZone = TZ; o.locale = LOCALE; } catch (e) {}
+      return o;
+    }, 'resolvedOptions');
+
+    function PatchedDTF(locales, options) {
+      var o = options ? Object.assign({}, options) : {};
+      if (!o.timeZone) o.timeZone = TZ;
+      return new OrigDTF(locales || LOCALE, o);
+    }
+    PatchedDTF.prototype = OrigDTF.prototype;
+    PatchedDTF.supportedLocalesOf = OrigDTF.supportedLocalesOf.bind(OrigDTF);
+    Intl.DateTimeFormat = PatchedDTF;
+
+    var OrigNF = Intl.NumberFormat;
+    function PatchedNF(locales, options) { return new OrigNF(locales || LOCALE, options); }
+    PatchedNF.prototype = OrigNF.prototype;
+    PatchedNF.supportedLocalesOf = OrigNF.supportedLocalesOf.bind(OrigNF);
+    Intl.NumberFormat = PatchedNF;
+  } catch (e) {}
+
+  // ---- Geolocalización del perfil ----
+  try {
+    var coords = {
+      latitude: GEO_LAT,
+      longitude: GEO_LON,
+      accuracy: 25,
+      altitude: null,
+      altitudeAccuracy: null,
+      heading: null,
+      speed: null,
+      toJSON: function () { return this; }
+    };
+    var position = function () {
+      return {
+        coords: coords,
+        timestamp: Date.now(),
+        toJSON: function () { return { coords: coords, timestamp: this.timestamp }; }
+      };
+    };
+    var geo = navigator.geolocation;
+    if (geo) {
+      geo.getCurrentPosition = native(function (ok) {
+        setTimeout(function () { try { ok(position()); } catch (e) {} }, 25);
+      }, 'getCurrentPosition');
+      geo.watchPosition = native(function (ok) {
+        setTimeout(function () { try { ok(position()); } catch (e) {} }, 25);
+        return setInterval(function () { try { ok(position()); } catch (e) {} }, 2000);
+      }, 'watchPosition');
+      geo.clearWatch = native(function (id) { clearInterval(id); }, 'clearWatch');
+    }
+    var origQuery = window.Permissions && Permissions.prototype.query;
+    if (origQuery) {
+      Permissions.prototype.query = native(function (desc) {
+        if (desc && desc.name === 'geolocation') {
+          return Promise.resolve({
+            state: 'granted',
+            onchange: null,
+            addEventListener: function () {},
+            removeEventListener: function () {},
+            dispatchEvent: function () { return true; }
+          });
+        }
+        return origQuery.apply(this, arguments);
+      }, 'query');
+    }
+  } catch (e) {}
+
+  // ---- serviceWorker / credentials / share ----
+  try {
+    if (!navigator.serviceWorker) {
+      var registration = {
+        scope: '/',
+        active: null, waiting: null, installing: null,
+        update: function () { return Promise.resolve(); },
+        unregister: function () { return Promise.resolve(true); },
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        showNotification: function () { return Promise.resolve(); },
+        getNotifications: function () { return Promise.resolve([]); }
+      };
+      defProto(Navigator.prototype, 'serviceWorker', Object.freeze({
+        controller: null,
+        ready: Promise.resolve(registration),
+        register: function () { return Promise.resolve(registration); },
+        getRegistration: function () { return Promise.resolve(registration); },
+        getRegistrations: function () { return Promise.resolve([registration]); },
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        startMessages: function () {}
+      }));
+    }
+    if (!navigator.credentials) {
+      defProto(Navigator.prototype, 'credentials', Object.freeze({
+        get: function () { return Promise.resolve(null); },
+        create: function () { return Promise.resolve(null); },
+        store: function () { return Promise.resolve(); },
+        preventSilentAccess: function () { return Promise.resolve(); }
+      }));
+    }
+    if (!navigator.share) {
+      defProto(Navigator.prototype, 'share', native(function () { return Promise.resolve(); }, 'share'));
+      defProto(Navigator.prototype, 'canShare', native(function () { return true; }, 'canShare'));
+    }
+  } catch (e) {}
+
+  // ---- connection ----
+  try {
+    if (navigator.connection) {
+      var connProto = Object.getPrototypeOf(navigator.connection);
+      defProto(connProto, 'effectiveType', '4g');
+      defProto(connProto, 'rtt', 100);
+      defProto(connProto, 'downlink', 10);
+      defProto(connProto, 'saveData', false);
+    }
+  } catch (e) {}
+
+  // ---- chrome / idioma del documento ----
+  try {
+    if (!window.chrome) window.chrome = {};
+    if (!window.chrome.runtime) window.chrome.runtime = {};
+    document.documentElement.lang = LOCALE;
+  } catch (e) {}
+
+  // ---- WebRTC ----
+  $rtc
+})();
+""".trimIndent()
+    }
 }
