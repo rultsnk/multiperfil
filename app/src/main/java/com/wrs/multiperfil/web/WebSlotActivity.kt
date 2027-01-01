@@ -43,8 +43,6 @@ import androidx.core.content.FileProvider
 import androidx.core.view.isVisible
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
-import androidx.webkit.UserAgentMetadata
-import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.wrs.multiperfil.Fingerprint
@@ -203,7 +201,6 @@ open class WebSlotActivity : AppCompatActivity() {
         }
 
         configureWebView(loaded.fingerprint)
-        applyMetadata(webView.settings, loaded.fingerprint)
         setupHome()
 
         // La navegación arranca cuando la guía HOME se cierra ("Comenzar" o
@@ -443,47 +440,6 @@ open class WebSlotActivity : AppCompatActivity() {
         // Recibe los blob: que algunas páginas usan para generar descargas.
         try {
             webView.addJavascriptInterface(BlobSaver(), "MPBlob")
-        } catch (e: Exception) {
-        }
-    }
-
-    /**
-     * Metadatos UA-CH (userAgentData) del WebView alineados con la huella:
-     * el modelo de celular, la versión de Android y las marcas de Chrome
-     * que el User-Agent dice tener, para que las webs que consultan la API
-     * moderna de Client Hints vean lo mismo que el UA clásico.
-     */
-    @OptIn(androidx.webkit.ExperimentalWebViewApi::class)
-    private fun applyMetadata(settings: WebSettings, fp: Fingerprint) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
-        try {
-            val major = Regex("Chrome/(\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "131"
-            val full = "$major.0.0.0"
-            val brands = listOf(
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setVersion(major).build(),
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setVersion(major).build(),
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Not-A.Brand").setVersion("99").build()
-            )
-            val fulls = listOf(
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setVersion(full).build(),
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setVersion(full).build(),
-                UserAgentMetadata.BrandVersion.Builder().setBrand("Not-A.Brand").setVersion("99.0.0.0").build()
-            )
-            val android = Regex("Android (\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "14"
-            val model = Regex("Android \\d+; ([^)]+)\\)").find(fp.userAgent)?.groupValues?.get(1)
-                ?: fp.deviceModel
-            val meta = UserAgentMetadata.Builder()
-                .setBrandVersionList(brands)
-                .setFullVersionList(fulls)
-                .setPlatform("Android")
-                .setPlatformVersion("$android.0.0")
-                .setArchitecture("arm")
-                .setBitness("64")
-                .setModel(model)
-                .setMobile(true)
-                .setWow64(false)
-                .build()
-            WebSettingsCompat.setUserAgentMetadata(settings, meta)
         } catch (e: Exception) {
         }
     }

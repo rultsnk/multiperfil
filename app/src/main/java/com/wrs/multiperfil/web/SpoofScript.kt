@@ -15,7 +15,7 @@ object SpoofScript {
         val chromeMajor = Regex("Chrome/(\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "131"
         val androidVer = Regex("Android (\\d+)").find(fp.userAgent)?.groupValues?.get(1) ?: "14"
         val model = Regex("Android \\d+; ([^)]+)\\)").find(fp.userAgent)?.groupValues?.get(1)
-            ?: fp.deviceModel
+            ?: fp.deviceModel ?: ""
         val rtc = if (fp.blockWebRtc) {
             "try { window.RTCPeerConnection = undefined; window.webkitRTCPeerConnection = undefined; } catch (e) {}"
         } else ""
