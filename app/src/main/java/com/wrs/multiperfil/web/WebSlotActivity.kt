@@ -3,6 +3,7 @@ package com.wrs.multiperfil.web
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -13,12 +14,14 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -52,6 +55,7 @@ import com.wrs.multiperfil.ProfileStore
 import com.wrs.multiperfil.R
 import com.wrs.multiperfil.SlotState
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -166,9 +170,33 @@ open class WebSlotActivity : AppCompatActivity() {
         pickerLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
-            deliverFileResult(
-                WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-            )
+            if (result.resultCode != RESULT_OK) {
+                deliverFileResult(null)
+            } else {
+                val picked = ArrayList<Uri>()
+                val clip = result.data?.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i).uri?.let { picked.add(it) }
+                    }
+                } else {
+                    result.data?.data?.let { picked.add(it) }
+                }
+                if (picked.isEmpty()) {
+                    deliverFileResult(null)
+                } else {
+                    // Copia en segundo plano a archivos propios: el WebView
+                    // los lee SIEMPRE (algunos content:// del selector fallan
+                    // dentro del WebView).
+                    Thread {
+                        val safe = ArrayList<Uri>(picked.size)
+                        for (u in picked) {
+                            safe.add(copyForUpload(u) ?: u)
+                        }
+                        deliverFileResult(safe.toTypedArray())
+                    }.start()
+                }
+            }
         }
         cameraLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
@@ -559,6 +587,16 @@ open class WebSlotActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ subida de archivos
 
+    /**
+     * El <input type="file"> de la página: abre el selector de archivos del
+     * sistema (galería, Archivos, Drive, etc.).
+     *
+     * NO usa params.createIntent(): cuando el sitio pide archivos por
+     * EXTENSIÓN (.jpg, .mp4...) o mezcla MIME poco comunes, ese intent deja
+     * el selector vacío o devuelve un content:// que el WebView no puede
+     * leer. Acá el intent se arma a mano con MIME types válidos y lo
+     * elegido se copia a un archivo propio antes de entregarlo a la página.
+     */
     private fun chooseFile(
         params: WebChromeClient.FileChooserParams,
         callback: ValueCallback<Array<Uri>>
@@ -566,30 +604,95 @@ open class WebSlotActivity : AppCompatActivity() {
         // Si había un chooser pendiente, lo cerramos antes de abrir otro.
         fileCallback?.onReceiveValue(null)
         fileCallback = callback
-        val accept = params.acceptTypes.firstOrNull { it.isNotBlank() } ?: "*/*"
+
+        val accept = acceptMimes(params.acceptTypes ?: arrayOf())
         val capture = try {
             params.isCaptureEnabled
         } catch (e: Exception) {
             false
         }
-        if (capture && accept.contains("image")) {
-            launchCamera()
-            return true
+        if (capture) {
+            if (accept.any { it.startsWith("image/") }) {
+                launchCamera()
+                return true
+            }
+            if (accept.any { it.startsWith("video/") }) {
+                launchVideoCamera()
+                return true
+            }
         }
-        val intent = try {
-            params.createIntent()
-        } catch (e: Exception) {
-            Intent(Intent.ACTION_GET_CONTENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
+
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (accept.size == 1) accept[0] else "*/*"
+            if (accept.size > 1) {
+                putExtra(Intent.EXTRA_MIME_TYPES, accept.toTypedArray())
+            }
+            if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             }
         }
         return try {
             pickerLauncher.launch(intent)
             true
+        } catch (e: ActivityNotFoundException) {
+            // El selector no soporta el filtro de MIME: reintento sin filtro.
+            try {
+                pickerLauncher.launch(
+                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                )
+                true
+            } catch (e2: Exception) {
+                fileCallback = null
+                false
+            }
         } catch (e: Exception) {
             fileCallback = null
             false
+        }
+    }
+
+    /**
+     * MIME types válidos a partir del accept del input. Entiende MIME reales
+     * (image/*, video/mp4) y también extensiones (.jpg, .mp4), que algunos
+     * sitios usan y el selector del sistema no comprende.
+     */
+    private fun acceptMimes(types: Array<String>): List<String> {
+        val out = LinkedHashSet<String>()
+        for (t in types) {
+            val raw = t.trim().lowercase(Locale.ROOT)
+            if (raw.isEmpty() || raw == "*/*") continue
+            if (raw.contains('/')) {
+                out.add(raw)
+            } else {
+                val mime = MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(raw.removePrefix("."))
+                if (mime != null) out.add(mime)
+            }
+        }
+        if (out.isEmpty()) return listOf("*/*")
+        return out.toList()
+    }
+
+    /** Cámara de VIDEO para los inputs con capture y accept de video. */
+    private fun launchVideoCamera() {
+        try {
+            val dir = File(cacheDir, "camera")
+            if (!dir.exists()) dir.mkdirs()
+            val f = File.createTempFile("mp_", ".mp4", dir)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            cameraUri = uri
+            val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            intent.addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            cameraLauncher.launch(intent)
+        } catch (e: Exception) {
+            deliverFileResult(null)
         }
     }
 
@@ -612,8 +715,74 @@ open class WebSlotActivity : AppCompatActivity() {
     }
 
     private fun deliverFileResult(uris: Array<Uri>?) {
-        fileCallback?.onReceiveValue(uris)
-        fileCallback = null
+        runOnUiThread {
+            if (isDestroyed) {
+                fileCallback = null
+                return@runOnUiThread
+            }
+            fileCallback?.onReceiveValue(uris)
+            fileCallback = null
+        }
+    }
+
+    /**
+     * Copia lo elegido a un archivo propio (cache/uploads) y devuelve un URI
+     * del FileProvider con el NOMBRE ORIGINAL: el sitio ve el mismo nombre
+     * que eligió el usuario y el WebView lo lee sin problemas de permisos.
+     */
+    private fun copyForUpload(source: Uri): Uri? {
+        return try {
+            var name = DownloadEngine.sanitizeName(queryDisplayName(source) ?: "archivo")
+            if (!name.contains('.')) {
+                val ext = extensionFor(source)
+                if (ext.isNotEmpty()) name += ext
+            }
+            val dir = File(cacheDir, "uploads")
+            if (!dir.exists()) dir.mkdirs()
+            var f = File(dir, name)
+            if (f.exists()) {
+                val base = name.substringBeforeLast('.')
+                val ext = name.substringAfterLast('.', "")
+                var i = 1
+                do {
+                    f = File(dir, base + "_" + i + (if (ext.isNotEmpty()) "." + ext else ""))
+                    i++
+                } while (f.exists())
+            }
+            contentResolver.openInputStream(source)?.use { input ->
+                FileOutputStream(f).use { output -> input.copyTo(output) }
+            } ?: return null
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Nombre original del archivo elegido (como lo muestra el selector). */
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Extensión razonable para un archivo sin extensión en el nombre. */
+    private fun extensionFor(uri: Uri): String {
+        return try {
+            val mime = contentResolver.getType(uri)
+            val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            if (ext.isNullOrEmpty()) "" else ".$ext"
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     // ------------------------------------------------------------------ UI
@@ -745,6 +914,11 @@ open class WebSlotActivity : AppCompatActivity() {
         fileCallback = null
         try {
             bridge?.stop()
+        } catch (e: Exception) {
+        }
+        // Archivos temporales de subida: el WebView ya no los necesita.
+        try {
+            File(cacheDir, "uploads").deleteRecursively()
         } catch (e: Exception) {
         }
         try {

@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Fotos temporales de cámara para el <input type="file"> -->
     <cache-path name="camera" path="camera/" />
+    <!-- Archivos copiados, listos para subir al <input type="file"> -->
+    <cache-path name="uploads" path="uploads/" />
 </paths>

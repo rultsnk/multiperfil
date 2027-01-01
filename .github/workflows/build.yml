@@ -100,22 +100,20 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.5.${{ github.run_number }}
-          name: MultiPerfil v2.5 (build ${{ github.run_number }})
+          tag_name: v2.6.${{ github.run_number }}
+          name: MultiPerfil v2.6 (build ${{ github.run_number }})
           body: |
             Novedades de esta versión:
 
-            - Vuelve la GUÍA de pasos en cada perfil: Ir a Proton, Abrir GMAIL
-              y Comenzar, con redireccionamiento a esas aplicaciones.
-            - Cartel recordatorio al tocar "+" (borrar caché de Proton) y notas
-              flotantes también en la pantalla principal.
-            - Los enlaces a otras apps (intent://, whatsapp:, mailto:, apps de
-              mercado) abren la aplicación externa correspondiente.
-            - Historial del perfil en el menú.
-            - Huella mejorada: geolocalización coherente con el país, GPU y
-              modelo de celular emparejados, más de 100 países y UA-CH
-              (userAgentData) alineado con el User-Agent.
-            - Descargas y subidas de archivos por el proxy del perfil.
+            - Corregido: SUBIR ARCHIVOS, IMÁGENES Y VIDEOS a las webs y
+              servidores desde cualquier perfil. El selector de archivos se
+              reconstruyó: entiende accept por extensión (.jpg, .mp4...),
+              selección múltiple, cámara de fotos y de video, y le entrega al
+              WebView copias propias que siempre puede leer.
+            - Las descargas siguen igual: por el proxy del perfil, con las
+              mismas cookies, guardadas en Descargas del sistema.
+            - Todo lo demás queda exactamente como en v2.5: guía HOME,
+              redireccionamiento a otras apps, notas flotantes, historial.
 
             Instalá este release.apk encima de la versión anterior: está firmado
             con la misma clave, así conserva tus perfiles.
