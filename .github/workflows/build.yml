@@ -100,20 +100,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.6.${{ github.run_number }}
-          name: MultiPerfil v2.6 (build ${{ github.run_number }})
+          tag_name: v2.7.${{ github.run_number }}
+          name: MultiPerfil v2.7 (build ${{ github.run_number }})
           body: |
             Novedades de esta versión:
 
-            - Corregido: SUBIR ARCHIVOS, IMÁGENES Y VIDEOS a las webs y
-              servidores desde cualquier perfil. El selector de archivos se
-              reconstruyó: entiende accept por extensión (.jpg, .mp4...),
-              selección múltiple, cámara de fotos y de video, y le entrega al
-              WebView copias propias que siempre puede leer.
-            - Las descargas siguen igual: por el proxy del perfil, con las
-              mismas cookies, guardadas en Descargas del sistema.
-            - Todo lo demás queda exactamente como en v2.5: guía HOME,
-              redireccionamiento a otras apps, notas flotantes, historial.
+            - Huella MÁS COHERENTE (menos desafíos de Cloudflare): la RAM
+              reportada ahora es un valor que Chrome real puede dar (8 GB en
+              gama alta; antes podía reportar 6 GB, imposible en Chrome), y
+              el ancho/alto visible de la página (innerWidth/clientWidth) ya
+              nunca supera la pantalla simulada, algo imposible en un celular
+              real y señal de bot.
+            - Los perfiles existentes se corrigen solos al abrirse: no hace
+              falta regenerarlos ni crearlos de nuevo.
+            - Queda igual todo lo demás: subida de archivos (v2.6), guía HOME,
+              descargas por el proxy, notas flotantes, historial.
+
+            Importante: para evitar el desafío de Cloudflare, cada perfil debe
+            usar un proxy que SALGA en el MISMO país del perfil.
 
             Instalá este release.apk encima de la versión anterior: está firmado
             con la misma clave, así conserva tus perfiles.

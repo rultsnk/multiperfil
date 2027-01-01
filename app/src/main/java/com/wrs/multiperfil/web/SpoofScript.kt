@@ -20,6 +20,14 @@ object SpoofScript {
             "try { window.RTCPeerConnection = undefined; window.webkitRTCPeerConnection = undefined; } catch (e) {}"
         } else ""
 
+        // Chrome real solo reporta la RAM en pasos de potencia de dos
+        // (1, 2, 4, 8 GB): un 6 (perfiles creados antes de esta correccion)
+        // no existe en Chrome y delata la huella ante los antifraude.
+        val mem = when (fp.deviceMemory) {
+            1, 2, 4, 8 -> fp.deviceMemory
+            else -> if (fp.deviceMemory > 4) 8 else 2
+        }
+
         return """
 (function () {
   'use strict';
@@ -35,7 +43,7 @@ object SpoofScript {
   var SH = ${fp.screenH};
   var DPR = ${fp.dpr};
   var CORES = ${fp.hardwareConcurrency};
-  var MEM = ${fp.deviceMemory};
+  var MEM = $mem;
   var TOUCH = ${fp.maxTouchPoints};
   var SEED = ${fp.canvasSeed};
   var CM = '${chromeMajor}';
@@ -137,6 +145,23 @@ object SpoofScript {
     defProto(window, 'devicePixelRatio', DPR);
     defProto(window, 'outerWidth', SW);
     defProto(window, 'outerHeight', SH);
+    // innerWidth/clientWidth: en un celular real NUNCA superan a la pantalla.
+    // Sin esto, el ancho REAL del telefono podia quedar por encima del
+    // screen.width simulado: combinacion imposible en un dispositivo real
+    // y senial de bot para Cloudflare.
+    defProto(window, 'innerWidth', SW);
+    defProto(window, 'innerHeight', SH - 80);
+    var patchDoc = function () {
+      try {
+        var de = document.documentElement;
+        if (de) {
+          defProto(de, 'clientWidth', SW);
+          defProto(de, 'clientHeight', SH - 80);
+        }
+      } catch (e) {}
+    };
+    patchDoc();
+    document.addEventListener('DOMContentLoaded', patchDoc);
     defProto(window, 'screenX', 0);
     defProto(window, 'screenY', 0);
   } catch (e) {}

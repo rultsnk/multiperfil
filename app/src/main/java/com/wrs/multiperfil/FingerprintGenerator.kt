@@ -474,7 +474,7 @@ object FingerprintGenerator {
     private fun memOf(tier: Int): Int = when (tier) {
         1 -> 2
         2 -> 4
-        3 -> 6
+        3 -> 8
         else -> 8
     }
 
@@ -602,7 +602,7 @@ object FingerprintGenerator {
         webglVendor = "Qualcomm",
         webglRenderer = "Adreno (TM) 740",
         hardwareConcurrency = 8,
-        deviceMemory = 6,
+        deviceMemory = 8,
         maxTouchPoints = 5,
         canvasSeed = 123456,
         blockWebRtc = true,
