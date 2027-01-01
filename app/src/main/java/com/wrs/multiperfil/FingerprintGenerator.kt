@@ -469,26 +469,11 @@ object FingerprintGenerator {
         Phone("LG", "LG K52", "LM-K520", 10..11, 1, "Imagination Technologies", "PowerVR Rogue GE8320")
     )
 
-    private fun coresOf(tier: Int): Int = if (tier >= 3) 8 else 4
-
-    private fun memOf(tier: Int): Int = when (tier) {
-        1 -> 2
-        2 -> 4
-        3 -> 8
-        else -> 8
-    }
-
     private fun screenOf(tier: Int): Pair<Int, Int> = when (tier) {
         4 -> 384 to 832
         3 -> 393 to 851
         2 -> 360 to 800
         else -> 360 to 780
-    }
-
-    private fun dprOf(tier: Int): Double = when (tier) {
-        4 -> 3.75
-        3 -> 2.75
-        else -> 2.0
     }
 
     private fun normalize(s: String): String =
@@ -508,6 +493,10 @@ object FingerprintGenerator {
     fun statesOf(country: String?): List<String> =
         personaByName(country)?.states?.map { it.nombre } ?: emptyList()
 
+    /** Zona horaria del estado pedido (o null si el país/estado no existe). */
+    fun timezoneOf(country: String?, state: String?): String? =
+        personaByName(country)?.states?.firstOrNull { it.nombre == state }?.tz
+
     /** Elige el teléfono de pantalla más parecida a la real (±40 px CSS). */
     private fun pickPhone(realScreenW: Int, rnd: Random): Phone {
         val pool = phones.filter { abs(screenOf(it.tier).first - realScreenW) <= 40 }
@@ -515,35 +504,56 @@ object FingerprintGenerator {
         return phones.minByOrNull { abs(screenOf(it.tier).first - realScreenW) } ?: phones.first()
     }
 
+    /**
+     * Huella con los valores REALES del dispositivo (metodo de las versiones
+     * 1.x-2.3, las que no prendian el desafio de Cloudflare): pantalla,
+     * densidad, nucleos y RAM son los reales del telefono y la GPU queda la
+     * real. Solo se finge el modelo en el User-Agent y el pais en idioma,
+     * zona horaria y ubicacion. Fingir pantalla/GPU/userAgentData contradecia
+     * al motor y era la principal senal de bot.
+     *
+     * @param state estado/provincia elegido (si existe en el pais): se toma
+     *        directo, sin sorteos.
+     */
     fun generate(
         blockWebRtc: Boolean,
         realUserAgent: String,
         screenW: Int,
-        @Suppress("UNUSED_PARAMETER") screenH: Int,
-        @Suppress("UNUSED_PARAMETER") dpr: Double,
-        @Suppress("UNUSED_PARAMETER") realCores: Int,
-        @Suppress("UNUSED_PARAMETER") realRamBytes: Long,
-        country: String? = null
+        screenH: Int,
+        dpr: Double,
+        realCores: Int,
+        realRamBytes: Long,
+        country: String? = null,
+        state: String? = null
     ): Fingerprint {
         val rnd = Random(System.nanoTime())
         val persona = personaByName(country) ?: personas.random(rnd)
-        val estado = persona.states.random(rnd)
+        val estado = persona.states.firstOrNull { it.nombre == state }
+            ?: persona.states.random(rnd)
         val phone = pickPhone(screenW.coerceAtLeast(1), rnd)
         val androidVer = phone.android.random(rnd)
-        val screen = screenOf(phone.tier)
+        // deviceMemory: Chrome solo reporta potencias de 2 (0.25/0.5/1/2/4/8):
+        // se reporta el cubo real del dispositivo, nunca un valor imposible.
+        val gb = realRamBytes / (1024.0 * 1024 * 1024)
+        val deviceMemory = when {
+            gb >= 8 -> 8
+            gb >= 4 -> 4
+            gb >= 2 -> 2
+            else -> 1
+        }
         return Fingerprint(
             userAgent = buildUserAgent(realUserAgent, phone, androidVer),
-            platform = "Linux armv8l",
+            platform = "",   // no se finge: el valor real es el correcto
             locale = estado.locale ?: persona.locale,
             languages = estado.langs ?: persona.langs,
-            screenW = screen.first,
-            screenH = screen.second,
-            dpr = dprOf(phone.tier),
+            screenW = screenW.coerceAtLeast(1),
+            screenH = screenH.coerceAtLeast(1),
+            dpr = if (dpr > 0.0) dpr else 1.0,
             timezone = estado.tz,
-            webglVendor = phone.gpuVendor,
-            webglRenderer = phone.gpuRenderer,
-            hardwareConcurrency = coresOf(phone.tier),
-            deviceMemory = memOf(phone.tier),
+            webglVendor = "GPU real del dispositivo",
+            webglRenderer = "GPU real del dispositivo",
+            hardwareConcurrency = realCores.coerceAtLeast(1),
+            deviceMemory = deviceMemory,
             maxTouchPoints = 5,
             canvasSeed = rnd.nextInt(1, 999999),
             blockWebRtc = blockWebRtc,
@@ -559,25 +569,25 @@ object FingerprintGenerator {
     private fun jitter(v: Double, r: Double, rnd: Random): Double =
         v + (rnd.nextDouble() * 2 - 1) * r
 
+    /**
+     * Mantiene los valores REALES del dispositivo (pantalla, densidad,
+     * nucleos, RAM, GPU) y solo re-sortea el modelo del UA, la semilla de
+     * canvas y la ubicación, alineando zona horaria e idioma al estado.
+     */
     fun reseed(fp: Fingerprint): Fingerprint {
         val rnd = Random(System.nanoTime())
         val persona = personaByName(fp.country) ?: personas.first()
         val estado = persona.states.firstOrNull { it.nombre == fp.state } ?: persona.states.random(rnd)
         val phone = pickPhone(fp.screenW, rnd)
-        val screen = screenOf(phone.tier)
         return fp.copy(
             userAgent = buildUserAgent(fp.userAgent, phone, phone.android.random(rnd)),
             deviceBrand = phone.brand,
             deviceModel = phone.name,
-            screenW = screen.first,
-            screenH = screen.second,
-            dpr = dprOf(phone.tier),
-            webglVendor = phone.gpuVendor,
-            webglRenderer = phone.gpuRenderer,
-            hardwareConcurrency = coresOf(phone.tier),
-            deviceMemory = memOf(phone.tier),
             canvasSeed = rnd.nextInt(1, 999999),
             state = estado.nombre,
+            timezone = estado.tz,
+            locale = estado.locale ?: persona.locale,
+            languages = estado.langs ?: persona.langs,
             geoLat = jitter(persona.lat, persona.radius, rnd).coerceIn(-90.0, 90.0),
             geoLon = jitter(persona.lon, persona.radius, rnd).coerceIn(-180.0, 180.0)
         )

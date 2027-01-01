@@ -148,20 +148,17 @@ class EditProfileActivity : AppCompatActivity() {
      * quedan SIEMPRE del mismo lugar.
      */
     private fun buildFingerprint(country: String, state: String?, base: Fingerprint?): Fingerprint {
-        var fp = generate(country)
-        var tries = 0
-        while (state != null && fp.state != state && tries < 200) {
-            fp = generate(country)
-            tries++
-        }
-        if (state != null && fp.state != state) fp = fp.copy(state = state)
+        // El estado se pide DIRECTO al generador. Antes se sorteaba hasta 200
+        // veces y si no salía se cambiaba solo la etiqueta: quedaba un perfil
+        // con el estado de un país y la zona horaria de otro.
+        val fp = generate(country, state)
         return fp.copy(
             blockWebRtc = webrtc.isChecked,
             canvasSeed = base?.canvasSeed?.takeIf { it != 0 } ?: fp.canvasSeed
         )
     }
 
-    private fun generate(country: String): Fingerprint {
+    private fun generate(country: String, state: String? = null): Fingerprint {
         val dm = resources.displayMetrics
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val mi = ActivityManager.MemoryInfo()
@@ -184,7 +181,8 @@ class EditProfileActivity : AppCompatActivity() {
             dpr = density.toDouble(),
             realCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
             realRamBytes = ram,
-            country = country
+            country = country,
+            state = state
         )
     }
 

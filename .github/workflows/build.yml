@@ -100,24 +100,31 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.7.${{ github.run_number }}
-          name: MultiPerfil v2.7 (build ${{ github.run_number }})
+          tag_name: v2.8.${{ github.run_number }}
+          name: MultiPerfil v2.8 (build ${{ github.run_number }})
           body: |
             Novedades de esta versión:
 
-            - Huella MÁS COHERENTE (menos desafíos de Cloudflare): la RAM
-              reportada ahora es un valor que Chrome real puede dar (8 GB en
-              gama alta; antes podía reportar 6 GB, imposible en Chrome), y
-              el ancho/alto visible de la página (innerWidth/clientWidth) ya
-              nunca supera la pantalla simulada, algo imposible en un celular
-              real y señal de bot.
-            - Los perfiles existentes se corrigen solos al abrirse: no hace
-              falta regenerarlos ni crearlos de nuevo.
-            - Queda igual todo lo demás: subida de archivos (v2.6), guía HOME,
-              descargas por el proxy, notas flotantes, historial.
+            - VUELVE el método de huella de las versiones que funcionaban
+              (1.x a 2.3): pantalla, densidad, núcleos, RAM, GPU y
+              userAgentData vuelven a ser los REALES del dispositivo. Solo se
+              finge el modelo en el User-Agent y el país en idioma, zona
+              horaria y ubicación. Fingir pantalla/GPU/userAgentData, aplicar
+              la zona horaria a medias y borrar WebRTC era lo que prendía el
+              desafío de Cloudflare.
+            - Zona horaria aplicada a TODAS las APIs de fecha (getHours,
+              getDate, toString, Intl): ninguna se contradice entre sí.
+            - Canvas y audio: ruido determinista y coherente por perfil.
+            - Corregido el bug del editor: si el estado elegido no salía en
+              el sorteo, cambiaba la etiqueta sin su zona horaria ni sus
+              coordenadas. Ahora el estado se pide directo al generador.
+            - Los perfiles con la zona horaria desalineada se reparan solos
+              al abrir la app.
+            - Subida de archivos (v2.6), guía HOME, descargas por el proxy,
+              notas flotantes e historial quedan igual.
 
-            Importante: para evitar el desafío de Cloudflare, cada perfil debe
-            usar un proxy que SALGA en el MISMO país del perfil.
+            Importante: cada perfil debe usar un proxy/VPN que SALGA en el
+            MISMO país del perfil.
 
             Instalá este release.apk encima de la versión anterior: está firmado
             con la misma clave, así conserva tus perfiles.

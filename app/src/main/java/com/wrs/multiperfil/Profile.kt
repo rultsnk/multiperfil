@@ -77,7 +77,7 @@ private fun Fingerprint.isSane(): Boolean =
         languages.isNotEmpty() && languages.first() == locale &&
         screenW in 200..2000 && screenH in 200..4000 &&
         dpr >= 1.0 && dpr <= 5.0 &&
-        timezone.isNotBlank() &&
+        validTimezone(timezone) &&
         webglVendor.isNotBlank() && webglRenderer.isNotBlank() &&
         hardwareConcurrency in 1..64 &&
         deviceMemory in 1..32 &&
@@ -209,7 +209,12 @@ object ProfileStore {
                 null
             }
         }
-        if (fp != null && fp.isSane()) return fp
+        if (fp != null && fp.isSane()) {
+            // Perfiles con la etiqueta de un estado pero la zona horaria de
+            // otro (bug del sorteo de 200 intentos): se alinean al cargar.
+            val tz = FingerprintGenerator.timezoneOf(fp.country, fp.state)
+            return if (tz != null && tz != fp.timezone) fp.copy(timezone = tz) else fp
+        }
         val fresh = regenerateFingerprint(fp?.country)
         if (fp == null) return fresh
         return fresh.copy(
