@@ -349,143 +349,149 @@ object FingerprintGenerator {
 
     /**
      * Teléfonos para el User-Agent: "code" es el modelo que aparece en el UA
-     * real de cada celular (verificado en enero 2026 contra bases de modelos
-     * de MobileModels/GSMArena/DeviceAtlas; se corrigieron los que estaban
-     * apuntando a OTRO teléfono).
-     * tier 1 = gama baja, 2 = media, 3 = alta, 4 = flagship. Solo se usa para
-     * elegir un modelo de pantalla parecida a la del dispositivo real.
-     * SIN tablets ni plegables grandes tipo Fold (los sitios los detectan y
-     * muestran otro diseño): solo celulares de pantalla vertical.
+     * real de cada celular (verificado contra MobileModels/GSMArena/DeviceAtlas).
+     * Además cada modelo trae sus datos REALES de fábrica: GPU (la que reporta
+     * WebGL), núcleos y RAM. Así cada perfil es un celular DISTINTO de punta a
+     * punta (UA + GPU + núcleos + RAM) y ninguno revela los del teléfono real.
+     * tier 1 = gama baja, 2 = media, 3 = alta, 4 = flagship (solo se usa para
+     * elegir un modelo de pantalla parecida a la del dispositivo real).
+     * SIN tablets ni plegables grandes tipo Fold: solo pantalla vertical.
      */
     data class Phone(
         val brand: String,
         val name: String,
         val code: String,
         val android: IntRange,
-        val tier: Int
+        val tier: Int,
+        val cores: Int,
+        val ramGb: Int,
+        val gpuVendor: String,
+        val gpuRenderer: String
     )
 
     private val phones = listOf(
         // ---- Samsung
-        Phone("Samsung", "Galaxy S24 Ultra", "SM-S928B", 14..15, 4),
-        Phone("Samsung", "Galaxy S24+", "SM-S926B", 14..15, 4),
-        Phone("Samsung", "Galaxy S24", "SM-S921B", 14..15, 4),
-        Phone("Samsung", "Galaxy S23 Ultra", "SM-S918B", 13..15, 4),
-        Phone("Samsung", "Galaxy S23+", "SM-S916B", 13..15, 4),
-        Phone("Samsung", "Galaxy S23", "SM-S911B", 13..15, 4),
-        Phone("Samsung", "Galaxy S22 Ultra", "SM-S908B", 12..14, 4),
-        Phone("Samsung", "Galaxy S22+", "SM-S906B", 12..14, 4),
-        Phone("Samsung", "Galaxy S22", "SM-S901B", 12..14, 4),
-        Phone("Samsung", "Galaxy S21 Ultra", "SM-G998B", 11..14, 4),
-        Phone("Samsung", "Galaxy S21+", "SM-G996B", 11..14, 4),
-        Phone("Samsung", "Galaxy S21", "SM-G991B", 11..14, 4),
-        Phone("Samsung", "Galaxy Note20 Ultra", "SM-N986B", 11..13, 4),
-        Phone("Samsung", "Galaxy Z Flip6", "SM-F741B", 14..15, 4),
-        Phone("Samsung", "Galaxy Z Flip5", "SM-F731B", 13..15, 4),
-        Phone("Samsung", "Galaxy A55", "SM-A556B", 14..15, 3),
-        Phone("Samsung", "Galaxy A54", "SM-A546B", 13..15, 3),
-        Phone("Samsung", "Galaxy A53", "SM-A536B", 12..14, 3),
-        Phone("Samsung", "Galaxy A35", "SM-A356B", 14..15, 2),
-        Phone("Samsung", "Galaxy A34", "SM-A346B", 13..15, 2),
-        Phone("Samsung", "Galaxy A25", "SM-A256B", 14..15, 2),
-        Phone("Samsung", "Galaxy A15", "SM-A156B", 14..15, 1),
-        Phone("Samsung", "Galaxy A14", "SM-A146B", 13..14, 1),
-        Phone("Samsung", "Galaxy A24", "SM-A245F", 13..14, 2),
-        Phone("Samsung", "Galaxy A05", "SM-A055F", 13..14, 1),
-        Phone("Samsung", "Galaxy M34", "SM-M346B2", 13..14, 2),
+        Phone("Samsung", "Galaxy S24 Ultra", "SM-S928B", 14..15, 4, 8, 8, "Samsung", "Xclipse 940"),
+        Phone("Samsung", "Galaxy S24+", "SM-S926B", 14..15, 4, 8, 8, "Samsung", "Xclipse 940"),
+        Phone("Samsung", "Galaxy S24", "SM-S921B", 14..15, 4, 8, 8, "Samsung", "Xclipse 940"),
+        Phone("Samsung", "Galaxy S23 Ultra", "SM-S918B", 13..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 740"),
+        Phone("Samsung", "Galaxy S23+", "SM-S916B", 13..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 740"),
+        Phone("Samsung", "Galaxy S23", "SM-S911B", 13..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 740"),
+        Phone("Samsung", "Galaxy S22 Ultra", "SM-S908B", 12..14, 4, 8, 8, "Samsung", "Xclipse 920"),
+        Phone("Samsung", "Galaxy S22+", "SM-S906B", 12..14, 4, 8, 8, "Samsung", "Xclipse 920"),
+        Phone("Samsung", "Galaxy S22", "SM-S901B", 12..14, 4, 8, 8, "Samsung", "Xclipse 920"),
+        Phone("Samsung", "Galaxy S21 Ultra", "SM-G998B", 11..14, 4, 8, 8, "ARM", "Mali-G78"),
+        Phone("Samsung", "Galaxy S21+", "SM-G996B", 11..14, 4, 8, 8, "ARM", "Mali-G78"),
+        Phone("Samsung", "Galaxy S21", "SM-G991B", 11..14, 4, 8, 8, "ARM", "Mali-G78"),
+        Phone("Samsung", "Galaxy Note20 Ultra", "SM-N986B", 11..13, 4, 8, 8, "ARM", "Mali-G77"),
+        Phone("Samsung", "Galaxy Z Flip6", "SM-F741B", 14..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 750"),
+        Phone("Samsung", "Galaxy Z Flip5", "SM-F731B", 13..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 740"),
+        Phone("Samsung", "Galaxy A55", "SM-A556B", 14..15, 3, 8, 8, "Samsung", "Xclipse 920"),
+        Phone("Samsung", "Galaxy A54", "SM-A546B", 13..15, 3, 8, 8, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A53", "SM-A536B", 12..14, 3, 8, 8, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A35", "SM-A356B", 14..15, 2, 8, 8, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A34", "SM-A346B", 13..15, 2, 8, 8, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A25", "SM-A256B", 14..15, 2, 8, 8, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A15", "SM-A156B", 14..15, 1, 8, 4, "ARM", "Mali-G57"),
+        Phone("Samsung", "Galaxy A14", "SM-A146B", 13..14, 1, 8, 4, "ARM", "Mali-G68"),
+        Phone("Samsung", "Galaxy A24", "SM-A245F", 13..14, 2, 8, 4, "ARM", "Mali-G57"),
+        Phone("Samsung", "Galaxy A05", "SM-A055F", 13..14, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Samsung", "Galaxy M34", "SM-M346B2", 13..14, 2, 8, 8, "ARM", "Mali-G68"),
         // ---- Xiaomi / POCO
-        Phone("Xiaomi", "Xiaomi 14", "23127PN0CG", 14..15, 4),
-        Phone("Xiaomi", "Xiaomi 13T Pro", "23078PND5G", 13..14, 4),
-        Phone("Xiaomi", "Xiaomi 12", "2201123G", 12..14, 4),
-        Phone("Xiaomi", "Xiaomi 12 Lite", "2203129G", 12..14, 3),
-        Phone("Xiaomi", "Xiaomi 11T", "21081111RG", 11..13, 3),
-        Phone("Xiaomi", "Mi 11 Lite", "M2101K9AG", 11..13, 2),
-        Phone("Xiaomi", "Redmi Note 13 Pro", "2312DRA50G", 13..15, 3),
-        Phone("Xiaomi", "Redmi Note 12", "23021RAAEG", 13..14, 2),
-        Phone("Xiaomi", "Redmi Note 11", "2201117TY", 11..13, 2),
-        Phone("Xiaomi", "Redmi 12", "23053RN02A", 13..14, 1),
-        Phone("Xiaomi", "Redmi 10 2022", "21121119SG", 11..13, 1),
-        Phone("Xiaomi", "POCO X6 Pro", "2311DRK48G", 14..15, 3),
-        Phone("Xiaomi", "POCO F5", "23049PCD8G", 13..14, 3),
-        Phone("Xiaomi", "POCO X5", "22111317PG", 12..14, 2),
-        Phone("Xiaomi", "POCO M5s", "22071119PG", 12..13, 1),
+        Phone("Xiaomi", "Xiaomi 14", "23127PN0CG", 14..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 750"),
+        Phone("Xiaomi", "Xiaomi 13T Pro", "23078PND5G", 13..14, 4, 8, 8, "ARM", "Immortalis-G715"),
+        Phone("Xiaomi", "Xiaomi 12", "2201123G", 12..14, 4, 8, 8, "Qualcomm", "Adreno (TM) 730"),
+        Phone("Xiaomi", "Xiaomi 12 Lite", "2203129G", 12..14, 3, 8, 8, "Qualcomm", "Adreno (TM) 642L"),
+        Phone("Xiaomi", "Xiaomi 11T", "21081111RG", 11..13, 3, 8, 8, "ARM", "Mali-G77"),
+        Phone("Xiaomi", "Mi 11 Lite", "M2101K9AG", 11..13, 2, 8, 8, "Qualcomm", "Adreno (TM) 642L"),
+        Phone("Xiaomi", "Redmi Note 13 Pro", "2312DRA50G", 13..15, 3, 8, 8, "Qualcomm", "Adreno (TM) 710"),
+        Phone("Xiaomi", "Redmi Note 12", "23021RAAEG", 13..14, 2, 8, 4, "Qualcomm", "Adreno (TM) 610"),
+        Phone("Xiaomi", "Redmi Note 11", "2201117TY", 11..13, 2, 8, 4, "Qualcomm", "Adreno (TM) 610"),
+        Phone("Xiaomi", "Redmi 12", "23053RN02A", 13..14, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Xiaomi", "Redmi 10 2022", "21121119SG", 11..13, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Xiaomi", "POCO X6 Pro", "2311DRK48G", 14..15, 3, 8, 8, "ARM", "Mali-G615"),
+        Phone("Xiaomi", "POCO F5", "23049PCD8G", 13..14, 3, 8, 8, "Qualcomm", "Adreno (TM) 710"),
+        Phone("Xiaomi", "POCO X5", "22111317PG", 12..14, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
+        Phone("Xiaomi", "POCO M5s", "22071119PG", 12..13, 1, 8, 4, "ARM", "Mali-G76"),
         // ---- Motorola (en el UA va el nombre comercial)
-        Phone("Motorola", "moto g84 5G", "moto g84 5G", 13..14, 2),
-        Phone("Motorola", "moto g54 5G", "moto g54 5G", 13..14, 2),
-        Phone("Motorola", "moto g34 5G", "moto g34 5G", 13..14, 1),
-        Phone("Motorola", "moto g73 5G", "moto g73 5G", 13..14, 2),
-        Phone("Motorola", "moto g23", "moto g23", 13..13, 1),
-        Phone("Motorola", "moto g13", "moto g13", 13..13, 1),
-        Phone("Motorola", "moto edge 40", "moto edge 40", 13..14, 3),
-        Phone("Motorola", "moto edge 30", "moto edge 30", 12..14, 3),
-        Phone("Motorola", "moto g(60)", "moto g(60)", 11..12, 1),
-        Phone("Motorola", "moto g(30)", "moto g(30)", 11..12, 1),
+        Phone("Motorola", "moto g84 5G", "moto g84 5G", 13..14, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
+        Phone("Motorola", "moto g34 5G", "moto g34 5G", 13..14, 1, 8, 4, "Qualcomm", "Adreno (TM) 619"),
+        Phone("Motorola", "moto g23", "moto g23", 13..13, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Motorola", "moto g13", "moto g13", 13..13, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Motorola", "moto edge 40", "moto edge 40", 13..14, 3, 8, 8, "ARM", "Mali-G77"),
+        Phone("Motorola", "moto edge 30", "moto edge 30", 12..14, 3, 8, 8, "Qualcomm", "Adreno (TM) 642L"),
+        Phone("Motorola", "moto g(60)", "moto g(60)", 11..12, 1, 8, 8, "Qualcomm", "Adreno (TM) 618"),
+        Phone("Motorola", "moto g(30)", "moto g(30)", 11..12, 1, 8, 4, "Qualcomm", "Adreno (TM) 610"),
         // ---- Google (en el UA va el nombre comercial)
-        Phone("Google", "Pixel 9 Pro", "Pixel 9 Pro", 14..15, 4),
-        Phone("Google", "Pixel 9", "Pixel 9", 14..15, 4),
-        Phone("Google", "Pixel 8 Pro", "Pixel 8 Pro", 14..15, 4),
-        Phone("Google", "Pixel 8", "Pixel 8", 14..15, 4),
-        Phone("Google", "Pixel 7a", "Pixel 7a", 13..14, 3),
-        Phone("Google", "Pixel 7", "Pixel 7", 13..14, 3),
-        Phone("Google", "Pixel 6a", "Pixel 6a", 12..14, 3),
-        Phone("Google", "Pixel 6", "Pixel 6", 12..14, 3),
+        Phone("Google", "Pixel 9 Pro", "Pixel 9 Pro", 14..15, 4, 8, 8, "ARM", "Mali-G715"),
+        Phone("Google", "Pixel 9", "Pixel 9", 14..15, 4, 8, 8, "ARM", "Mali-G715"),
+        Phone("Google", "Pixel 8 Pro", "Pixel 8 Pro", 14..15, 4, 8, 8, "ARM", "Mali-G715"),
+        Phone("Google", "Pixel 8", "Pixel 8", 14..15, 4, 8, 8, "ARM", "Mali-G715"),
+        Phone("Google", "Pixel 7a", "Pixel 7a", 13..14, 3, 8, 8, "ARM", "Mali-G710"),
+        Phone("Google", "Pixel 7", "Pixel 7", 13..14, 3, 8, 8, "ARM", "Mali-G710"),
+        Phone("Google", "Pixel 6a", "Pixel 6a", 12..14, 3, 8, 8, "ARM", "Mali-G78"),
+        Phone("Google", "Pixel 6", "Pixel 6", 12..14, 3, 8, 8, "ARM", "Mali-G78"),
         // ---- OnePlus
-        Phone("OnePlus", "OnePlus 12", "CPH2581", 14..15, 4),
-        Phone("OnePlus", "OnePlus 11", "CPH2449", 13..14, 4),
-        Phone("OnePlus", "OnePlus Nord 3", "CPH2493", 13..14, 3),
-        Phone("OnePlus", "OnePlus Nord CE 3 Lite", "CPH2467", 13..13, 2),
-        Phone("OnePlus", "OnePlus 10 Pro", "NE2213", 12..14, 4),
-        Phone("OnePlus", "OnePlus 9 Pro", "LE2123", 12..13, 4),
+        Phone("OnePlus", "OnePlus 12", "CPH2581", 14..15, 4, 8, 8, "Qualcomm", "Adreno (TM) 750"),
+        Phone("OnePlus", "OnePlus 11", "CPH2449", 13..14, 4, 8, 8, "Qualcomm", "Adreno (TM) 740"),
+        Phone("OnePlus", "OnePlus Nord 3", "CPH2493", 13..14, 3, 8, 8, "ARM", "Mali-G710"),
+        Phone("OnePlus", "OnePlus Nord CE 3 Lite", "CPH2467", 13..13, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
+        Phone("OnePlus", "OnePlus 10 Pro", "NE2213", 12..14, 4, 8, 8, "Qualcomm", "Adreno (TM) 730"),
+        Phone("OnePlus", "OnePlus 9 Pro", "LE2123", 12..13, 4, 8, 8, "Qualcomm", "Adreno (TM) 660"),
         // ---- Honor
-        Phone("Honor", "Honor 90", "REA-NX9", 13..14, 3),
-        Phone("Honor", "Honor 70", "FNE-NX9", 12..13, 3),
-        Phone("Honor", "Honor X9b", "ALI-NX1", 13..14, 2),
-        Phone("Honor", "Honor Magic5 Lite", "RMO-NX1", 12..13, 2),
+        Phone("Honor", "Honor 90", "REA-NX9", 13..14, 3, 8, 8, "Qualcomm", "Adreno (TM) 662"),
+        Phone("Honor", "Honor 70", "FNE-NX9", 12..13, 3, 8, 8, "Qualcomm", "Adreno (TM) 642L"),
+        Phone("Honor", "Honor X9b", "ALI-NX1", 13..14, 2, 8, 8, "Qualcomm", "Adreno (TM) 719"),
+        Phone("Honor", "Honor Magic5 Lite", "RMO-NX1", 12..13, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
         // ---- Huawei
-        Phone("Huawei", "P30 Pro", "VOG-L29", 10..12, 3),
-        Phone("Huawei", "P40 Lite", "JNY-LX1", 10..12, 2),
-        Phone("Huawei", "nova 9", "NAM-LX9", 11..12, 2),
-        Phone("Huawei", "P50 Pro", "JAD-LX9", 11..12, 4),
+        Phone("Huawei", "P30 Pro", "VOG-L29", 10..12, 3, 8, 8, "ARM", "Mali-G76"),
+        Phone("Huawei", "P40 Lite", "JNY-LX1", 10..12, 2, 8, 4, "ARM", "Mali-G52"),
+        Phone("Huawei", "nova 9", "NAM-LX9", 11..12, 2, 8, 8, "Qualcomm", "Adreno (TM) 642L"),
+        Phone("Huawei", "P50 Pro", "JAD-LX9", 11..12, 4, 8, 8, "ARM", "Mali-G78"),
         // ---- Oppo
-        Phone("Oppo", "Reno8 5G", "CPH2359", 12..14, 3),
-        Phone("Oppo", "A78 5G", "CPH2495", 13..13, 2),
-        Phone("Oppo", "A54", "CPH2239", 11..13, 2),
-        Phone("Oppo", "Find X5 Pro", "CPH2305", 12..14, 4),
-        Phone("Oppo", "Reno11 F", "CPH2603", 14..15, 3),
+        Phone("Oppo", "Reno8 5G", "CPH2359", 12..14, 3, 8, 8, "ARM", "Mali-G77"),
+        Phone("Oppo", "A78 5G", "CPH2495", 13..13, 2, 8, 4, "ARM", "Mali-G57"),
+        Phone("Oppo", "A54", "CPH2239", 11..13, 2, 8, 4, "Imagination Technologies", "PowerVR Rogue GE8320"),
+        Phone("Oppo", "Find X5 Pro", "CPH2305", 12..14, 4, 8, 8, "Qualcomm", "Adreno (TM) 660"),
+        Phone("Oppo", "Reno11 F", "CPH2603", 14..15, 3, 8, 8, "ARM", "Mali-G68"),
         // ---- vivo
-        Phone("Vivo", "vivo Y27", "V2249", 13..13, 1),
-        Phone("Vivo", "vivo Y22", "V2207", 12..13, 1),
-        Phone("Vivo", "vivo X90", "V2218", 13..14, 4),
-        Phone("Vivo", "vivo Y21", "V2111", 11..12, 1),
+        Phone("Vivo", "vivo Y27", "V2249", 13..13, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Vivo", "vivo Y22", "V2207", 12..13, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Vivo", "vivo X90", "V2218", 13..14, 4, 8, 8, "ARM", "Immortalis-G715"),
+        Phone("Vivo", "vivo Y21", "V2111", 11..12, 1, 8, 4, "Imagination Technologies", "PowerVR Rogue GE8320"),
         // ---- realme
-        Phone("Realme", "realme 11 Pro+", "RMX3741", 13..14, 3),
-        Phone("Realme", "realme 12 Pro", "RMX3842", 14..15, 3),
-        Phone("Realme", "realme 9 Pro+", "RMX3393", 12..13, 3),
-        Phone("Realme", "realme C55", "RMX3710", 13..13, 1),
-        Phone("Realme", "realme C25y", "RMX3085", 11..12, 1),
+        Phone("Realme", "realme 11 Pro+", "RMX3741", 13..14, 3, 8, 8, "ARM", "Mali-G68"),
+        Phone("Realme", "realme 12 Pro", "RMX3842", 14..15, 3, 8, 8, "Qualcomm", "Adreno (TM) 719"),
+        Phone("Realme", "realme 9 Pro+", "RMX3393", 12..13, 3, 8, 8, "ARM", "Mali-G68"),
+        Phone("Realme", "realme C55", "RMX3710", 13..13, 1, 8, 8, "ARM", "Mali-G52"),
         // ---- Tecno
-        Phone("Tecno", "Camon 20", "CK6n", 13..14, 2),
-        Phone("Tecno", "Spark 10", "KJ6", 13..13, 1),
+        Phone("Tecno", "Camon 20", "CK6n", 13..14, 2, 8, 8, "ARM", "Mali-G52"),
+        Phone("Tecno", "Spark 10", "KJ6", 13..13, 1, 8, 4, "Imagination Technologies", "PowerVR Rogue GE8320"),
         // ---- Infinix
-        Phone("Infinix", "Note 30", "X6833", 13..13, 2),
-        Phone("Infinix", "Hot 12", "X6817", 12..12, 1),
-        Phone("Infinix", "Note 12 G96", "X6763", 12..13, 2),
+        Phone("Infinix", "Note 30", "X6833", 13..13, 2, 8, 8, "ARM", "Mali-G57"),
+        Phone("Infinix", "Hot 12", "X6817", 12..12, 1, 8, 4, "ARM", "Mali-G52"),
+        Phone("Infinix", "Note 12 G96", "X6763", 12..13, 2, 8, 8, "ARM", "Mali-G57"),
         // ---- Sony
-        Phone("Sony", "Xperia 10 IV", "XQ-CC54", 12..13, 2),
-        Phone("Sony", "Xperia 10 V", "XQ-CQ54", 13..14, 2),
-        Phone("Sony", "Xperia 1 III", "XQ-BC72", 11..13, 4),
+        Phone("Sony", "Xperia 10 IV", "XQ-CC54", 12..13, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
+        Phone("Sony", "Xperia 10 V", "XQ-CQ54", 13..14, 2, 8, 8, "Qualcomm", "Adreno (TM) 619"),
+        Phone("Sony", "Xperia 1 III", "XQ-BC72", 11..13, 4, 8, 8, "Qualcomm", "Adreno (TM) 660"),
         // ---- TCL (en el UA va el código interno)
-        Phone("TCL", "TCL 40 SE", "T610K", 13..13, 1),
+        Phone("TCL", "TCL 40 SE", "T610K", 13..13, 1, 8, 4, "Imagination Technologies", "PowerVR Rogue GE8320"),
         // ---- ZTE
-        Phone("ZTE", "Blade A73 5G", "7160N", 13..13, 1),
-        Phone("ZTE", "Axon 30 5G", "A2322", 11..12, 3),
+        Phone("ZTE", "Axon 30 5G", "A2322", 11..12, 3, 8, 8, "Qualcomm", "Adreno (TM) 650"),
         // ---- Nokia (en el UA va el nombre comercial)
-        Phone("Nokia", "Nokia G22", "Nokia G22", 13..14, 1),
-        Phone("Nokia", "Nokia C32", "Nokia C32", 13..14, 1),
+        Phone("Nokia", "Nokia G22", "Nokia G22", 13..14, 1, 8, 4, "ARM", "Mali-G57"),
         // ---- LG
-        Phone("LG", "LG Velvet", "LM-G910", 11..13, 3),
-        Phone("LG", "LG K52", "LM-K520", 10..11, 1)
+        Phone("LG", "LG Velvet", "LM-G910", 11..13, 3, 8, 8, "Qualcomm", "Adreno (TM) 650"),
+        Phone("LG", "LG K52", "LM-K520", 10..11, 1, 8, 4, "Imagination Technologies", "PowerVR Rogue GE8320")
     )
+
+    /** Chrome solo reporta RAM en potencias de 2 (tope 8): aproxima la del modelo. */
+    private fun memBucket(gb: Int): Int = when {
+        gb >= 6 -> 8
+        gb >= 3 -> 4
+        else -> 2
+    }
 
     private fun screenOf(tier: Int): Pair<Int, Int> = when (tier) {
         4 -> 384 to 832
@@ -523,12 +529,14 @@ object FingerprintGenerator {
     }
 
     /**
-     * Huella con los valores REALES del dispositivo (metodo de las versiones
-     * 1.x-2.3, las que no prendian el desafio de Cloudflare): pantalla,
-     * densidad, nucleos y RAM son los reales del telefono y la GPU queda la
-     * real. Solo se finge el modelo en el User-Agent y el pais en idioma,
-     * zona horaria y ubicacion. Fingir pantalla/GPU/userAgentData contradecia
-     * al motor y era la principal senal de bot.
+     * Huella COHERENTE de punta a punta: pantalla y densidad son las REALES
+     * del dispositivo (fingirlas contradice al layout real de la pagina y es
+     * la senal de bot que prendia Cloudflare en la v2.5). El resto del
+     * dispositivo (modelo del UA, GPU, nucleos y RAM) es el del MODELO
+     * elegido: cada perfil es un celular distinto y ninguno revela los
+     * datos del telefono real, que eran iguales en todos los perfiles y
+     * los enlazaba entre si. El pais se finge en idioma, zona horaria y
+     * ubicacion.
      *
      * @param state estado/provincia elegido (si existe en el pais): se toma
      *        directo, sin sorteos.
@@ -550,15 +558,10 @@ object FingerprintGenerator {
             ?: persona.states.random(rnd)
         val phone = pickPhone(screenW.coerceAtLeast(1), rnd)
         val androidVer = phone.android.random(rnd)
-        // deviceMemory: Chrome solo reporta potencias de 2 (0.25/0.5/1/2/4/8):
-        // se reporta el cubo real del dispositivo, nunca un valor imposible.
-        val gb = realRamBytes / (1024.0 * 1024 * 1024)
-        val deviceMemory = when {
-            gb >= 8 -> 8
-            gb >= 4 -> 4
-            gb >= 2 -> 2
-            else -> 1
-        }
+        // deviceMemory: Chrome solo reporta potencias de 2 (tope 8): se
+        // aproxima la RAM del MODELO del perfil. La del telefono real no se
+        // usa: era identica en todos los perfiles y los enlazaba entre si.
+        val deviceMemory = memBucket(phone.ramGb)
         return Fingerprint(
             userAgent = buildUserAgent(realUserAgent, phone, androidVer),
             platform = "",   // no se finge: el valor real es el correcto
@@ -568,9 +571,9 @@ object FingerprintGenerator {
             screenH = screenH.coerceAtLeast(1),
             dpr = if (dpr > 0.0) dpr else 1.0,
             timezone = estado.tz,
-            webglVendor = "GPU real del dispositivo",
-            webglRenderer = "GPU real del dispositivo",
-            hardwareConcurrency = realCores.coerceAtLeast(1),
+            webglVendor = phone.gpuVendor,
+            webglRenderer = phone.gpuRenderer,
+            hardwareConcurrency = phone.cores.coerceAtLeast(1),
             deviceMemory = deviceMemory,
             maxTouchPoints = 5,
             canvasSeed = rnd.nextInt(1, 999999),
@@ -588,9 +591,11 @@ object FingerprintGenerator {
         v + (rnd.nextDouble() * 2 - 1) * r
 
     /**
-     * Mantiene los valores REALES del dispositivo (pantalla, densidad,
-     * nucleos, RAM, GPU) y solo re-sortea el modelo del UA, la semilla de
-     * canvas y la ubicación, alineando zona horaria e idioma al estado.
+     * Mantiene la pantalla y densidad REALES del dispositivo y re-sortea el
+     * modelo: el nuevo UA viene con la GPU, nucleos y RAM del nuevo modelo,
+     * la semilla de canvas y la ubicación, alineando zona horaria e idioma
+     * al estado. Sirve para que perfiles viejos adopten los datos por
+     * modelo de la v2.11.
      */
     fun reseed(fp: Fingerprint): Fingerprint {
         val rnd = Random(System.nanoTime())
@@ -601,6 +606,10 @@ object FingerprintGenerator {
             userAgent = buildUserAgent(fp.userAgent, phone, phone.android.random(rnd)),
             deviceBrand = phone.brand,
             deviceModel = phone.name,
+            hardwareConcurrency = phone.cores.coerceAtLeast(1),
+            deviceMemory = memBucket(phone.ramGb),
+            webglVendor = phone.gpuVendor,
+            webglRenderer = phone.gpuRenderer,
             canvasSeed = rnd.nextInt(1, 999999),
             state = estado.nombre,
             timezone = estado.tz,

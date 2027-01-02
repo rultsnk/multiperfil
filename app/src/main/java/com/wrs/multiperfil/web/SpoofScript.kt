@@ -10,9 +10,11 @@ import java.util.TimeZone
  *    no en las instancias: hasOwnProperty() queda limpio como en Chrome real.
  * 2. El idioma se finge en TODAS las APIs Intl y en Date/Number/String,
  *    no solo en navigator.language: la coherencia interna es clave.
- * 3. Pantalla, devicePixelRatio, UA, GPU y núcleos son los REALES del
- *    dispositivo: valores reales jamás contradicen a innerWidth ni a las
- *    capacidades del motor (fingirlos era la principal señal de bot).
+ * 3. Pantalla y devicePixelRatio son los REALES del dispositivo (fingirlos
+ *    contradice al layout real de la página). Modelo del UA, GPU, núcleos,
+ *    RAM y userAgentData son los del MODELO del perfil: cada perfil es un
+ *    celular distinto de punta a punta y ninguno revela el teléfono real
+ *    (que era idéntico en todos los perfiles y los enlazaba entre sí).
  * 4. Se sigue fingiendo por perfil: zona horaria, idioma, ruido de canvas
  *    y ruido de audio (cada perfil suena distinto).
  * 5. TODA función parcheada responde toString() con "[native code]" y su
@@ -73,6 +75,88 @@ object SpoofScript {
             """.trimIndent()
         } else ""
 
+        // Modelo y versión de Android del UA del perfil: se usan en
+        // userAgentData (UA-CH) para que NINGUNA API contradiga al UA ni
+        // revele el modelo REAL del teléfono (la fuga que enlazaba perfiles).
+        val uaM = Regex("Android (\\d+); ([^)]+)").find(fp.userAgent)?.groupValues
+        val uaModel = uaM?.getOrNull(2)?.trim().orEmpty()
+        val uaAndroid = uaM?.getOrNull(1)?.trim().orEmpty()
+        // GPU del MODELO del perfil (perfiles v2.11+). Los perfiles viejos
+        // guardan el texto "GPU real del dispositivo": para ellos no se
+        // toca WebGL (siguen con la GPU real, que es coherente con su UA).
+        val fakeGpu = fp.webglVendor != "GPU real del dispositivo" &&
+            fp.webglRenderer != "GPU real del dispositivo" &&
+            fp.webglVendor.isNotBlank() && fp.webglRenderer.isNotBlank()
+
+        val uaChBlock = if (uaModel.isNotEmpty()) """
+          // ---- userAgentData (UA-CH): modelo del PERFIL, no el real ----
+          // El WebView exponía el modelo REAL del teléfono en
+          // getHighEntropyValues: contradecía al UA del perfil y enlazaba
+          // a TODOS los perfiles al mismo dispositivo. Ahora model y
+          // platformVersion son los del UA del perfil; brands, mobile,
+          // platform y fullVersionList siguen siendo los REALES del motor
+          // (coherentes con el Chrome del UA, que también es real).
+          try {
+            var uad = navigator.userAgentData;
+            if (uad && typeof uad.getHighEntropyValues === 'function') {
+              var fakeModel = ${js(uaModel)};
+              var fakePlat = ${js(uaAndroid + ".0.0")};
+              var origGHEV = uad.getHighEntropyValues.bind(uad);
+              var fakeUAD = {
+                brands: uad.brands,
+                mobile: uad.mobile,
+                platform: uad.platform
+              };
+              fakeUAD.getHighEntropyValues = native(function(hints){
+                return origGHEV(hints).then(function(info){
+                  try {
+                    if (hints && hints.indexOf && hints.indexOf('model') >= 0) {
+                      info.model = fakeModel;
+                    }
+                    if (hints && hints.indexOf && hints.indexOf('platformVersion') >= 0) {
+                      info.platformVersion = fakePlat;
+                    }
+                  } catch (e) {}
+                  return info;
+                });
+              }, 'getHighEntropyValues');
+              var uadGet = native(function(){ return fakeUAD; }, 'get userAgentData');
+              try {
+                Object.defineProperty(navigator, 'userAgentData', {
+                  get: uadGet, configurable: true, enumerable: true
+                });
+              } catch (e) {}
+              try {
+                Object.defineProperty(Navigator.prototype, 'userAgentData', {
+                  get: uadGet, configurable: true, enumerable: true
+                });
+              } catch (e) {}
+            }
+          } catch (e) {}
+          """.trimIndent() else ""
+
+        val gpuBlock = if (fakeGpu) """
+          // ---- WebGL: GPU del MODELO del perfil ----
+          // El UNMASKED_VENDOR/RENDERER revelaba la GPU REAL del teléfono,
+          // idéntica en todos los perfiles: los enlazaba entre sí. Ahora
+          // reporta la GPU que corresponde al modelo del UA del perfil
+          // (verificada contra las especificaciones de fábrica de cada uno).
+          try {
+            var gpuV = ${js(fp.webglVendor)};
+            var gpuR = ${js(fp.webglRenderer)};
+            var patchGP = function(proto){
+              var orig = proto.getParameter;
+              proto.getParameter = native(function(p){
+                if (p === 37445) { return gpuV; }
+                if (p === 37446) { return gpuR; }
+                return orig.apply(this, arguments);
+              }, 'getParameter');
+            };
+            if (window.WebGLRenderingContext) { patchGP(WebGLRenderingContext.prototype); }
+            if (window.WebGL2RenderingContext) { patchGP(WebGL2RenderingContext.prototype); }
+          } catch (e) {}
+          """.trimIndent() else ""
+
         return """
         (function(){
           if (window.__mpSpoofer) { return; }
@@ -119,8 +203,9 @@ object SpoofScript {
           defProto(Navigator.prototype, 'hardwareConcurrency', ${fp.hardwareConcurrency});
           defProto(Navigator.prototype, 'deviceMemory', $mem);
           defProto(Navigator.prototype, 'maxTouchPoints', ${fp.maxTouchPoints});
-          // Pantalla, devicePixelRatio, UA y GPU: valores REALES del
-          // dispositivo. Fingirlos contradecía a innerWidth y al motor.
+          // Pantalla y devicePixelRatio: valores REALES del dispositivo.
+          // Fingirlos contradecía al layout real de la página (innerWidth).
+$uaChBlock
 
           // ---- Canvas: ruido determinista por perfil ----
           // La MISMA semilla arranca en cada llamada: el mismo canvas da
@@ -166,9 +251,7 @@ object SpoofScript {
             }, 'getImageData');
           } catch (e) {}
 
-          // ---- WebGL: GPU REAL del dispositivo ----
-          // Ya no se finge vendor/renderer: la GPU real es siempre coherente
-          // con el modelo del UA y con el rendimiento observado por la página.
+$gpuBlock
 
           // ---- Zona horaria + IDIOMA COMPLETO ----
           // El locale del perfil se aplica a TODAS las APIs Intl, a los

@@ -100,29 +100,35 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.10.${{ github.run_number }}
-          name: MultiPerfil v2.10 (build ${{ github.run_number }})
+          tag_name: v2.11.${{ github.run_number }}
+          name: MultiPerfil v2.11 (build ${{ github.run_number }})
           body: |
-            Novedades de esta versión:
+            Novedades de esta versión (la mas importante hasta ahora):
 
-            - Block de notas: al minimizarlo y volverlo a abrir, vuelve a la
-              MISMA parte del texto donde estabas leyendo (antes volvía
-              siempre arriba). Además tiene una barra de desplazamiento
-              rápido: el pulgar azul de la derecha se arrastra para saltar
-              a cualquier parte del texto al instante.
-            - Menú del perfil: nuevo botón "Eliminar perfil" que borra TODO
-              (perfil, cookies, sesiones, caché, storage e historial). Los
-              archivos DESCARGADOS no se borran: quedan siempre en el
-              dispositivo, en la carpeta Descargas.
-            - "Bloquear WebRTC (evita fuga de IP real)" ahora viene
-              ACTIVADO por defecto al crear un perfil nuevo.
-            - Base de celulares revisada contra bases de modelos reales: se
-              corrigieron 17 códigos de modelo que apuntaban a OTRO celular
-              (por ejemplo el "P50 Pro" usaba el código del P40 Pro, el
-              "Honor 90" el del X9, el "Mi 11 Lite" el del Redmi Note 10
-              Pro, el "Redmi Note 12" el del Note 12 Pro). Se quitaron los
-              plegables grandes tipo Fold (los sitios los tratan como
-              tablet): ahora solo salen celulares de pantalla vertical.
+            - ARREGLO DE LA FUGA QUE ENLAZABA TUS PERFILES: navigator
+              .userAgentData (la API de "Client Hints" que consultan los
+              sitios) seguia revelando el modelo REAL de tu telefono en
+              cada perfil. Ahora reporta el modelo del PERFIL, igual que
+              el User-Agent: ninguna API puede contradecir a otra ni
+              delatar el dispositivo real.
+            - GPU del perfil: WebGL ya no reporta la GPU real del telefono
+              (era identica en todos los perfiles y los enlazaba entre si).
+              Cada perfil reporta la GPU EXACTA que trae el celular de su
+              User-Agent (Adreno, Mali, PowerVR...), verificada contra las
+              especificaciones de fabrica de cada modelo.
+            - Nucleos y RAM tambien por modelo: cada perfil reporta los
+              nucleos y la RAM del celular de su UA, no los del telefono
+              real.
+            - La pantalla y su densidad siguen siendo las REALES a
+              proposito: fingirlas contradice al tamano real de la pagina
+              y es justo lo que activaba los captchas constantes antes.
+            - Base de celulares verificada: 97 modelos con GPU/nucleos/RAM
+              comprobados; se quitaron 5 cuya GPU no se pudo confirmar.
+            - IMPORTANTE para perfiles ya creados: usa "Regenerar huella"
+              (Editar perfil -> Regenerar huella -> Guardar) para que
+              adopten la GPU/nucleos/RAM de su modelo. El arreglo del
+              userAgentData ya aplica a TODOS los perfiles, viejos y
+              nuevos, sin regenerar nada.             tablet): ahora solo salen celulares de pantalla vertical.
               Pantalla, RAM, GPU y núcleos siguen siendo los REALES del
               dispositivo, y la zona horaria, el idioma y la ubicación los
               del país/provincia del perfil.
