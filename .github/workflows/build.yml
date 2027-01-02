@@ -100,22 +100,32 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release.apk
-          tag_name: v2.9.${{ github.run_number }}
-          name: MultiPerfil v2.9 (build ${{ github.run_number }})
+          tag_name: v2.10.${{ github.run_number }}
+          name: MultiPerfil v2.10 (build ${{ github.run_number }})
           body: |
             Novedades de esta versión:
 
-            - Nombre del perfil OPCIONAL: si lo dejás vacío se nombra solo
-              con "País - Provincia/Estado", como en las primeras versiones.
-            - Al tocar un perfil entra DIRECTO a su espacio (reusa el suyo
-              si ya estaba en uno y si no toma el primero libre): sin
-              diálogo de slots. Solo pregunta si los 6 están ocupados.
-            - Botón 🌐 abajo a la izquierda: abre la app de VPN instalada.
-            - En la guía de cada perfil, arriba de "Comenzar" hay un menú
-              para elegir con qué página abrir (la del perfil o una de las
-              9 rápidas).
-            - Todo lo demás queda igual (huella v2.8, subida de archivos,
-              guía HOME, descargas, notas flotantes, historial).
+            - Block de notas: al minimizarlo y volverlo a abrir, vuelve a la
+              MISMA parte del texto donde estabas leyendo (antes volvía
+              siempre arriba). Además tiene una barra de desplazamiento
+              rápido: el pulgar azul de la derecha se arrastra para saltar
+              a cualquier parte del texto al instante.
+            - Menú del perfil: nuevo botón "Eliminar perfil" que borra TODO
+              (perfil, cookies, sesiones, caché, storage e historial). Los
+              archivos DESCARGADOS no se borran: quedan siempre en el
+              dispositivo, en la carpeta Descargas.
+            - "Bloquear WebRTC (evita fuga de IP real)" ahora viene
+              ACTIVADO por defecto al crear un perfil nuevo.
+            - Base de celulares revisada contra bases de modelos reales: se
+              corrigieron 17 códigos de modelo que apuntaban a OTRO celular
+              (por ejemplo el "P50 Pro" usaba el código del P40 Pro, el
+              "Honor 90" el del X9, el "Mi 11 Lite" el del Redmi Note 10
+              Pro, el "Redmi Note 12" el del Note 12 Pro). Se quitaron los
+              plegables grandes tipo Fold (los sitios los tratan como
+              tablet): ahora solo salen celulares de pantalla vertical.
+              Pantalla, RAM, GPU y núcleos siguen siendo los REALES del
+              dispositivo, y la zona horaria, el idioma y la ubicación los
+              del país/provincia del perfil.
 
             Historial:
             - VUELVE el método de huella de las versiones que funcionaban

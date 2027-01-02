@@ -839,13 +839,15 @@ open class WebSlotActivity : AppCompatActivity() {
         popup.menu.add(0, 2, 1, getString(R.string.open_downloads))
         popup.menu.add(0, 3, 2, getString(R.string.wipe_data))
         popup.menu.add(0, 5, 3, getString(R.string.history))
-        popup.menu.add(0, 4, 4, getString(R.string.close_profile))
+        popup.menu.add(0, 6, 4, getString(R.string.delete_profile))
+        popup.menu.add(0, 4, 5, getString(R.string.close_profile))
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> webView.reload()
                 2 -> openSystemDownloads()
                 3 -> confirmWipe()
                 5 -> showHistory()
+                6 -> confirmDeleteProfile()
                 4 -> finish()
             }
             true
@@ -915,6 +917,49 @@ open class WebSlotActivity : AppCompatActivity() {
         }
         Toast.makeText(this, R.string.profile_deleted, Toast.LENGTH_SHORT).show()
         profile?.let { webView.loadUrl(it.startUrl, acceptLanguage()) }
+    }
+
+    /**
+     * "Eliminar perfil" del menú: borra el perfil COMPLETO (cookies, sesiones,
+     * caché, storage e historial del slot) y lo saca de la lista. Los archivos
+     * DESCARGADOS viven en la carpeta Descargas del sistema (no en los datos
+     * del perfil), así que NO se tocan: quedan en el dispositivo.
+     */
+    private fun confirmDeleteProfile() {
+        val p = profile ?: return
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.delete_profile))
+            .setMessage(
+                "¿Eliminar «${p.name}» y TODOS sus datos (cookies, sesiones, " +
+                    "caché e historial)? El perfil desaparece de la lista. " +
+                    "Los archivos descargados NO se borran: quedan en el " +
+                    "dispositivo, en la carpeta Descargas."
+            )
+            .setPositiveButton(getString(R.string.delete)) { _, _ -> deleteProfileCompletely() }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun deleteProfileCompletely() {
+        val p = profile ?: return
+        // 1. Datos del navegador de ESTE proceso/slot (cada slot es un proceso
+        //    con su propio directorio de WebView: no toca a los otros perfiles).
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.stopLoading()
+        } catch (e: Exception) {
+        }
+        // 2. Directorio de datos completo del slot y su registro.
+        wipeSlotData("slot$slot")
+        SlotState.clearSlotProfile(this, slot)
+        // 3. El perfil en sí, de la lista.
+        ProfileStore.delete(p.id)
+        Toast.makeText(this, R.string.profile_deleted, Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     private fun askNotificationPermission() {
